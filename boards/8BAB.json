@@ -1,0 +1,31 @@
+{
+  "board_id": "8BAB",
+  "marketing_name": "HP OMEN 16-wf0xxx (Intel 13th Gen + NVIDIA RTX)",
+  "verified_bios_versions": [],
+  "write_verified": false,
+  "verified_features": [],
+  "read_only_default": true,
+  "default_swap_fans": false,
+  "wmi": {
+    "namespace": "root\\wmi",
+    "bios_class": "hpqBIntM",
+    "event_class": "hpqBEvnt",
+    "omen_key_event": {
+      "event_id": 29,
+      "event_data": 8613
+    },
+    "command_group": "0x20008",
+    "keyboard_command_group": "0x20009"
+  },
+  "safety": {
+    "forbid_zero_rpm_write": true,
+    "min_manual_rpm": 2000,
+    "max_manual_rpm": 6100,
+    "cpu_override_c": 90,
+    "gpu_override_c": 84,
+    "keep_alive_seconds": 45,
+    "ec_watchdog_timeout_seconds": 120,
+    "verify_rpm_after_write": true,
+    "notes": "Community OMEN 16-wf0xxx profile. Read-only until verified locally via `vcontrol-service verify`."
+  }
+}

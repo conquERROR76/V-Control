@@ -6,7 +6,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::control::Feature;
 
-const EMBEDDED: &[&str] = &[include_str!("../../../boards/8BD4.json")];
+const EMBEDDED: &[&str] = &[
+    include_str!("../../../boards/8BD4.json"),
+    include_str!("../../../boards/8C9C.json"),
+    include_str!("../../../boards/8BBE.json"),
+    include_str!("../../../boards/8C99.json"),
+    include_str!("../../../boards/8A25.json"),
+    include_str!("../../../boards/88EE.json"),
+    include_str!("../../../boards/88F8.json"),
+    include_str!("../../../boards/8A42.json"),
+    include_str!("../../../boards/8A4F.json"),
+    include_str!("../../../boards/8BAB.json"),
+    include_str!("../../../boards/8BAD.json"),
+    include_str!("../../../boards/8BC8.json"),
+];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Board {
@@ -16,6 +29,9 @@ pub struct Board {
     pub write_verified: bool,
     #[serde(default)]
     pub verified_features: Vec<Feature>,
+    /// True if firmware fan #0 sits under the user's right hand when seated at the keyboard.
+    #[serde(default)]
+    pub default_swap_fans: bool,
 }
 
 /// Admin-only local verification record written by `vcontrol-service verify`
@@ -37,6 +53,19 @@ pub fn find(board_id: &str) -> Option<Board> {
         .iter()
         .filter_map(|s| serde_json::from_str::<Board>(s).ok())
         .find(|b| b.board_id.eq_ignore_ascii_case(board_id))
+}
+
+/// Returns every compiled-in board definition.
+pub fn all() -> Vec<Board> {
+    EMBEDDED
+        .iter()
+        .filter_map(|s| serde_json::from_str::<Board>(s).ok())
+        .collect()
+}
+
+/// Number of compiled-in board definitions.
+pub fn count() -> usize {
+    EMBEDDED.len()
 }
 
 /// Features verified and compiled into `boards/*.json` for this exact `(board_id, bios)`.
@@ -106,6 +135,28 @@ mod tests {
         assert!(!super::writes_allowed("8BD4", "F.32"));
         assert!(!super::writes_allowed("FFFF", "F.32"));
         assert!(super::effective_features("8BD4", "F.32", None).is_empty());
+    }
+
+    #[test]
+    fn all_embedded_boards_parse_and_default_read_only() {
+        let boards = super::all();
+        assert_eq!(boards.len(), super::count());
+        assert!(boards.len() >= 12);
+        let mut ids = std::collections::HashSet::new();
+        for b in &boards {
+            assert!(!b.board_id.trim().is_empty());
+            assert!(!b.marketing_name.trim().is_empty());
+            assert!(
+                ids.insert(b.board_id.to_ascii_uppercase()),
+                "duplicate board_id {}",
+                b.board_id
+            );
+            assert!(
+                !b.write_verified && b.verified_features.is_empty(),
+                "board {} must stay read-only until locally verified",
+                b.board_id
+            );
+        }
     }
 
     #[test]

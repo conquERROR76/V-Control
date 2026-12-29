@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.4" width="100%" />
+  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.5" width="100%" />
 </p>
 
 # V-Control.
@@ -8,7 +8,7 @@
 *Driverless, 12-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
 
 <p>
-  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.4"><img src="https://img.shields.io/badge/Release-v0.0.4-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.4" /></a>
+  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.5"><img src="https://img.shields.io/badge/Release-v0.0.5-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.5" /></a>
   <img src="https://img.shields.io/badge/Theme-bykyo_Brand-FFDD00?style=for-the-badge&labelColor=18181D" alt="bykyo Brand Theme" />
   <img src="https://img.shields.io/badge/Languages-12_(TR|EN|DE|RU|AR|SL|ES|ZH|PT|PT--BR|FR|HI)-F5F5F7?style=for-the-badge&labelColor=18181D" alt="12 Languages" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5F5F7?style=for-the-badge&labelColor=0D0D0F" alt="License MIT" /></a>
@@ -32,13 +32,13 @@
 
 ## Hızlı başlangıç
 
-1. [v0.0.4 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.4) sayfasından **V-Control-v0.0.4-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.4-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
+1. [v0.0.5 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.5) sayfasından **V-Control-v0.0.5-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.5-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
 2. **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları için** doğrudan `vcontrol-ui.exe` dosyasını aç. Bu araçlar yönetici izni veya kurulu V-Control servisi istemez.
 3. **Donanım kontrolü ve HP servis yönetimi (UnbloatHP) için** `kur.cmd` dosyasını çalıştırıp yönetici iznini onayla. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
 
 ## Lab — Teşhis, güç ve kişiselleştirme
 
-**v0.0.4** sürümüyle birlikte **tek tıkla sistem genelinde minimal webcam aynalama modu** (`vcontrol_vcam.dll`, boşta %0 CPU) ve **7 yeni dil** (Slovence, İspanyolca, Çince, Portekizce, Brezilya Portekizcesi, Fransızca, Hintçe — toplam 12 dil) eklendi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
+**v0.0.5** sürümüyle birlikte **12 anakartlı HP Victus / OMEN veritabanı** (`boards/*.json`, tümü yerel doğrulama yapılana kadar güvenli salt-okunur), **klavye başındaki kullanıcıya göre Sol/Sağ fan yönü** (sol el = Sol Fan, sağ el = Sağ Fan + tek tıkla ters çevirme), **opsiyonel ve sessiz indirme yapmayan GitHub Releases güncelleme kontrolü** ve **atomik ayar kaydı** eklendi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
 
 ![V-Control v0.0.3 Lab sekmesi](docs/images/lab-v003.png)
 
@@ -61,7 +61,7 @@
 ![V-Control v0.0.3 Fan eğrileri](docs/images/fans-v003.png)
 ![V-Control v0.0.3 Güç profilleri](docs/images/profiles-v003.png)
 
-**Donanım sınırı** · `8BD4` üzerinde yazma özellikleri kullanıcı tarafından doğrulanana kadar kilitli kalır. Doğrulama sırasında her özellik tek tek denenir, hemen geri alınır ve BIOS güncellendiğinde yeniden doğrulama istenir. Fan veya performans modu için kullandığın HP yazılımlarını destek doğrulanana kadar koru ([HP yazılım rehberi](docs/HP-BLOATWARE.md)).
+**Donanım sınırı** · Dahili 12 anakart profilinin tamamında (`8BD4`, `8C9C`, `8BBE`, `8C99`, `8A25`, `88EE`, `88F8`, `8A42`, `8A4F`, `8BAB`, `8BAD`, `8BC8`) yazma özellikleri kullanıcı tarafından doğrulanana kadar kilitli kalır. Doğrulama sırasında her özellik tek tek denenir, hemen geri alınır ve BIOS güncellendiğinde yeniden doğrulama istenir. Fan veya performans modu için kullandığın HP yazılımlarını destek doğrulanana kadar koru ([HP yazılım rehberi](docs/HP-BLOATWARE.md)).
 
 ## Mimari
 

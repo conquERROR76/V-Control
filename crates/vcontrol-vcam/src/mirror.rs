@@ -48,7 +48,7 @@ pub fn mirror_nv12_inplace(buf: &mut [u8], width: usize, height: usize, stride: 
 /// mirroring reverses the macropixel order AND swaps `Y0 <-> Y1` inside each macropixel.
 pub fn mirror_yuy2_inplace(buf: &mut [u8], width: usize, height: usize, stride: usize) {
     let row_bytes = width.saturating_mul(2);
-    if width < 2 || height == 0 || stride < row_bytes || width % 2 != 0 {
+    if width < 2 || height == 0 || stride < row_bytes || !width.is_multiple_of(2) {
         return;
     }
     if buf.len() < stride.saturating_mul(height) {

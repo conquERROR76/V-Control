@@ -5,6 +5,7 @@
   "write_verified": false,
   "verified_features": [],
   "read_only_default": true,
+  "default_swap_fans": false,
   "wmi": {
     "namespace": "root\\wmi",
     "bios_class": "hpqBIntM",

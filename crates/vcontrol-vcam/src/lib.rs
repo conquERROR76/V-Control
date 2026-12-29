@@ -572,6 +572,7 @@ mod vcam {
                 MFCreateAttributes(&mut source_attrs, 2)?;
                 let source_attrs = source_attrs.unwrap();
 
+                #[allow(clippy::arc_with_non_send_sync)]
                 let stream_state = std::sync::Arc::new(Mutex::new(StreamInner {
                     shutdown: false,
                     started: false,

@@ -159,6 +159,9 @@ pub enum ActionId {
     ToggleStartWithWindows,
     ToggleStartMinimized,
     SetMinimizeOnClose(bool),
+    ToggleCheckUpdatesOnStart,
+    CheckUpdatesNow,
+    OpenReleaseUrl,
 
     // Footer & Modals
     BuyMeACoffee,
@@ -438,6 +441,9 @@ pub struct SettingsPageLayout {
     pub close_exit_btn: ButtonItem,
 
     pub about_card: Rect,
+    pub update_auto_btn: ButtonItem,
+    pub check_updates_btn: ButtonItem,
+    pub open_release_btn: Option<ButtonItem>,
 }
 
 #[derive(Debug, Clone)]
@@ -1143,6 +1149,9 @@ impl UiLayout {
                     Some(&p.start_min_btn),
                     Some(&p.close_tray_btn),
                     Some(&p.close_exit_btn),
+                    Some(&p.update_auto_btn),
+                    Some(&p.check_updates_btn),
+                    p.open_release_btn.as_ref(),
                 ];
                 for btn in btns.into_iter().flatten().chain(&p.languages) {
                     if btn.enabled && btn.rect.contains(px, cy) {
@@ -1489,7 +1498,7 @@ fn compute_fans_page(
         Rect::new(inner_x, cy, col_w, 56.0),
         Rect::new(inner_x + col_w + col_gap, cy, col_w, 56.0),
     ];
-    cy += 68.0;
+    cy += 82.0;
 
     let mut manual_panels = None;
     let mut manual_apply_btn = None;
@@ -2573,8 +2582,43 @@ fn compute_settings_page(
     let general_card = Rect::new(card_x, gen_y, card_w, gcy - gen_y);
     y = general_card.bottom() + 12.0;
 
-    // 3. About & Resource card
-    let about_card = Rect::new(card_x, y, card_w, 82.0);
+    // 3. About, Boards & Updates card
+    let ac_y = y;
+    let update_auto_btn = ButtonItem {
+        rect: Rect::new(ctrl_x, ac_y + 76.0, 114.0, 28.0),
+        label: if state.settings.check_updates_on_start {
+            s.setting_enabled.into()
+        } else {
+            s.setting_disabled.into()
+        },
+        action: ActionId::ToggleCheckUpdatesOnStart,
+        style: if state.settings.check_updates_on_start {
+            ButtonStyle::SegmentActive
+        } else {
+            ButtonStyle::Secondary
+        },
+        enabled: true,
+    };
+    let check_updates_btn = ButtonItem {
+        rect: Rect::new(inner_x, ac_y + 114.0, 190.0, 30.0),
+        label: s.btn_check_updates.into(),
+        action: ActionId::CheckUpdatesNow,
+        style: ButtonStyle::Secondary,
+        enabled: !matches!(state.update_state, crate::update::UpdateState::Checking),
+    };
+    let open_release_btn =
+        if matches!(state.update_state, crate::update::UpdateState::Available { .. }) {
+            Some(ButtonItem {
+                rect: Rect::new(check_updates_btn.rect.right() + 10.0, ac_y + 114.0, 152.0, 30.0),
+                label: s.btn_open_release.into(),
+                action: ActionId::OpenReleaseUrl,
+                style: ButtonStyle::Primary,
+                enabled: true,
+            })
+        } else {
+            None
+        };
+    let about_card = Rect::new(card_x, ac_y, card_w, 158.0);
     y = about_card.bottom();
 
     (
@@ -2596,6 +2640,9 @@ fn compute_settings_page(
             close_tray_btn,
             close_exit_btn,
             about_card,
+            update_auto_btn,
+            check_updates_btn,
+            open_release_btn,
         },
         y,
     )

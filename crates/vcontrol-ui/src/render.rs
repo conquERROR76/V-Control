@@ -1860,6 +1860,15 @@ fn draw_fans_page(
         );
     }
 
+    let hint_y = p.fan_readout_rects[0].bottom() + 4.0;
+    c.draw_text(
+        s.fan_orientation_hint,
+        fonts.badge,
+        Rect::new(card.x + 16.0, hint_y, card.w - 32.0, 18.0),
+        theme::TEXT_MUTED,
+        TXT_LEFT_CENTER,
+    );
+
     if let Some(desc_r) = p.mode_desc_rect {
         c.fill_rounded(desc_r, 8.0, theme::BG);
         c.stroke_rounded(desc_r, 8.0, theme::BORDER, 1.0);
@@ -2773,6 +2782,18 @@ fn draw_settings_page(
         TXT_LEFT_CENTER,
     );
     draw_button(c, fonts, &p.swap_fans_btn, hovered);
+    c.draw_text(
+        s.fan_orientation_hint,
+        fonts.badge,
+        Rect::new(
+            p.swap_fans_btn.rect.right() + 12.0,
+            p.swap_fans_btn.rect.y,
+            tc.right() - (p.swap_fans_btn.rect.right() + 26.0),
+            28.0,
+        ),
+        theme::TEXT_MUTED,
+        TXT_LEFT_CENTER,
+    );
 
     // Live Tray Preview box
     let pb = p.preview_box;
@@ -2881,24 +2902,74 @@ fn draw_settings_page(
     draw_button(c, fonts, &p.close_tray_btn, hovered);
     draw_button(c, fonts, &p.close_exit_btn, hovered);
 
-    // 3. About & Resource card
+    // 3. About, Boards & Updates card
     let ac = p.about_card;
     c.fill_rounded(ac, 10.0, theme::CARD);
     c.stroke_rounded(ac, 10.0, theme::BORDER, 1.0);
     c.draw_text(
-        s.section_settings_about,
+        &format!("{}  ·  v{}", s.section_settings_about, crate::update::CURRENT_VERSION),
         fonts.section,
         Rect::new(ac.x + 16.0, ac.y + 12.0, ac.w - 32.0, 24.0),
         theme::TEXT,
         TXT_LEFT_CENTER,
     );
     c.draw_text(
-        &format!("{}: {:.1} MB", s.setting_memory_label, state.process_ram_mb),
+        &format!(
+            "{}: {:.1} MB  ·  {}: {}",
+            s.setting_memory_label,
+            state.process_ram_mb,
+            s.setting_boards_label,
+            vcontrol_core::board::count()
+        ),
         fonts.small_bold,
-        Rect::new(ac.x + 16.0, ac.y + 44.0, ac.w - 32.0, 24.0),
+        Rect::new(ac.x + 16.0, ac.y + 42.0, ac.w - 32.0, 22.0),
         theme::ACCENT,
         TXT_LEFT_CENTER,
     );
+    c.draw_text(
+        s.setting_update_auto,
+        fonts.small_bold,
+        Rect::new(ac.x + 16.0, p.update_auto_btn.rect.y, lbl_w, 28.0),
+        theme::TEXT,
+        TXT_LEFT_CENTER,
+    );
+    draw_button(c, fonts, &p.update_auto_btn, hovered);
+    draw_button(c, fonts, &p.check_updates_btn, hovered);
+    if let Some(open_btn) = &p.open_release_btn {
+        draw_button(c, fonts, open_btn, hovered);
+    }
+    let status_x = p
+        .open_release_btn
+        .as_ref()
+        .map_or(p.check_updates_btn.rect.right(), |b| b.rect.right())
+        + 12.0;
+    let (upd_txt, upd_col) = match &state.update_state {
+        crate::update::UpdateState::Idle => (String::new(), theme::TEXT_MUTED),
+        crate::update::UpdateState::Checking => (s.update_checking.to_string(), theme::TEXT_MUTED),
+        crate::update::UpdateState::UpToDate { latest } => (
+            format!("{} ({})", s.update_up_to_date, latest),
+            theme::SUCCESS,
+        ),
+        crate::update::UpdateState::Available { latest, .. } => (
+            format!("{}: {}", s.update_available, latest),
+            theme::ACCENT,
+        ),
+        crate::update::UpdateState::Failed(_) => (s.update_failed.to_string(), theme::TEXT_MUTED),
+    };
+    if !upd_txt.is_empty() {
+        c.draw_text(
+            &upd_txt,
+            fonts.small_bold,
+            Rect::new(
+                status_x,
+                p.check_updates_btn.rect.y,
+                (ac.right() - status_x - 16.0).max(40.0),
+                30.0,
+            ),
+            upd_col,
+            TXT_LEFT_CENTER,
+        );
+    }
 }
 
 fn draw_metric_tile(c: &mut Canvas<'_>, fonts: &FontSet, tile: &crate::layout::MetricTile) {

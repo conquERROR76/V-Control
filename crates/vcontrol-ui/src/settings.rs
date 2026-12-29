@@ -36,6 +36,8 @@ pub struct UiSettings {
     pub tray_temp_display: TrayTempDisplay,
     /// Swaps physical fan 0/1 mapping to visual Left/Right across UI and tray.
     pub swap_fans: bool,
+    /// Non-intrusive GitHub Releases check on startup (never downloads/installs).
+    pub check_updates_on_start: bool,
     /// Clicking X hides to tray instead of exiting.
     pub minimize_to_tray_on_close: bool,
     /// Passed to per-user Windows Run entry (`--minimized`).
@@ -58,6 +60,7 @@ impl Default for UiSettings {
             tray_slot2_fan: 1,
             tray_temp_display: TrayTempDisplay::Off,
             swap_fans: false,
+            check_updates_on_start: true,
             minimize_to_tray_on_close: true,
             start_minimized: true,
             auto_switch_power: false,
@@ -101,6 +104,13 @@ impl UiSettings {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &json).is_ok() {
+            if std::fs::rename(&tmp, &path).is_ok() {
+                return Ok(());
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
         std::fs::write(&path, json).map_err(|e| e.to_string())
     }
 }

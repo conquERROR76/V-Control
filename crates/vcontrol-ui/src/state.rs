@@ -289,6 +289,7 @@ pub struct AppState {
     pub active_input: Option<TextInputTarget>,
     pub input_buf: String,
     pub process_ram_mb: f64,
+    pub update_state: crate::update::UpdateState,
 }
 
 impl AppState {
@@ -355,6 +356,7 @@ impl AppState {
             active_input: None,
             input_buf: String::new(),
             process_ram_mb: 0.0,
+            update_state: crate::update::UpdateState::Idle,
         }
     }
 
@@ -459,10 +461,17 @@ impl AppState {
         self.status.as_ref().is_some_and(|s| s.thermal_override)
     }
 
-    /// Maps visual fan index (`0` = Left, `1` = Right) to firmware fan index (`0` or `1`).
+    /// Maps visual fan index (`0` = Left under left hand, `1` = Right under right hand)
+    /// to firmware fan index (`0` or `1`), combining board default seated orientation
+    /// with the user's manual swap override.
     pub fn visual_to_hw_fan(&self, visual: usize) -> usize {
         let v = visual.min(1);
-        if self.settings.swap_fans {
+        let board_default_swap = self
+            .status
+            .as_ref()
+            .and_then(|st| vcontrol_core::board::find(&st.board_id))
+            .is_some_and(|b| b.default_swap_fans);
+        if board_default_swap ^ self.settings.swap_fans {
             1 - v
         } else {
             v

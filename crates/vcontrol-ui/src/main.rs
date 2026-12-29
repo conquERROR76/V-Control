@@ -16,6 +16,7 @@ mod settings;
 mod state;
 mod theme;
 mod tray;
+mod update;
 mod win_util;
 
 use app::LaunchConfig;

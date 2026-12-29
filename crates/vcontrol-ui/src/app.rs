@@ -112,6 +112,7 @@ struct AppWindow {
     tray: Option<TrayManager>,
     icon_big: Option<HICON>,
     icon_small: Option<HICON>,
+    update_rx: Option<std::sync::mpsc::Receiver<crate::update::UpdateState>>,
 }
 
 #[path = "lab_actions.rs"]
@@ -150,6 +151,26 @@ impl AppWindow {
     fn persist_settings(&self) {
         if !self.state.demo_mode {
             let _ = self.state.settings.save();
+        }
+    }
+
+    fn start_update_check(&mut self) {
+        if matches!(self.state.update_state, crate::update::UpdateState::Checking) {
+            return;
+        }
+        self.state.update_state = crate::update::UpdateState::Checking;
+        self.update_rx = Some(crate::update::spawn_check());
+        self.invalidate();
+    }
+
+    fn poll_update_check(&mut self) {
+        let Some(rx) = &self.update_rx else {
+            return;
+        };
+        if let Ok(next) = rx.try_recv() {
+            self.state.update_state = next;
+            self.update_rx = None;
+            self.invalidate();
         }
     }
 
@@ -951,6 +972,22 @@ impl AppWindow {
                 self.persist_settings();
                 self.invalidate();
             }
+            ActionId::ToggleCheckUpdatesOnStart => {
+                self.state.settings.check_updates_on_start =
+                    !self.state.settings.check_updates_on_start;
+                self.persist_settings();
+                self.invalidate();
+            }
+            ActionId::CheckUpdatesNow => {
+                self.start_update_check();
+            }
+            ActionId::OpenReleaseUrl => {
+                let url = match &self.state.update_state {
+                    crate::update::UpdateState::Available { url, .. } => url.as_str(),
+                    _ => crate::update::RELEASES_PAGE_URL,
+                };
+                win_util::open_url(url);
+            }
         }
     }
 
@@ -1224,6 +1261,7 @@ fn run_inner(config: LaunchConfig) -> i32 {
         tray: None,
         icon_big,
         icon_small,
+        update_rx: None,
     });
 
     let ptr = &mut *boxed as *mut AppWindow as *const c_void;
@@ -1308,6 +1346,9 @@ fn run_inner(config: LaunchConfig) -> i32 {
 
         app.ipc.shutdown();
         app.ipc = IpcClient::start(hwnd.0 as isize, app.state.demo_mode);
+        if !app.state.demo_mode && app.state.settings.check_updates_on_start {
+            app.start_update_check();
+        }
         if !app.state.demo_mode {
             app.omen_listener = OmenKeyListener::start(hwnd.0 as isize);
         }
@@ -1627,6 +1668,9 @@ unsafe extern "system" fn wnd_proc(
                 if n > 0 {
                     app.omen_action(n);
                 }
+            }
+            if wparam.0 == TIMER_POLL_ID {
+                app.poll_update_check();
             }
             if wparam.0 == TIMER_POLL_ID && !app.state.demo_mode {
                 app.lab_tick();
