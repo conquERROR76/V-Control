@@ -210,7 +210,7 @@ impl DemoBackend {
             mode: Some(self.mode),
             fan_rpm: self.fan_rpm.clone(),
             gpu_temp_c: Some(self.gpu_temp_c),
-            gpu_power_w: Some(self.gpu_power_w),
+            gpu_power_w: Some(self.gpu_power_w),gpu_mhz:None,
             services: self.services.iter().map(|e| e.status.clone()).collect(),
             has_snapshot: self.has_snapshot,
             cpu_temp_c: Some(self.cpu_temp_c),

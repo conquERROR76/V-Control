@@ -65,6 +65,7 @@ pub struct Status {
     pub fan_rpm: Vec<u32>,
     pub gpu_temp_c: Option<u32>,
     pub gpu_power_w: Option<f32>,
+    #[serde(default)] pub gpu_mhz:Option<u32>,
     pub services: Vec<ServiceStatus>,
     pub has_snapshot: bool,
     #[serde(default)]

@@ -100,6 +100,7 @@ impl Rect {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionId {
+    Lab(usize),
     Hall(crate::hall::Mode),
     HallFolder,
     HallChrome,
@@ -440,6 +441,7 @@ pub struct SettingsPageLayout {
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum PageLayout {
+    Lab(Vec<ButtonItem>, Rect, [f32; 4]),
     Hall([(Rect, ButtonItem); 3], ButtonItem, ButtonItem),
     Status(StatusPageLayout),
     Fans(Box<FansPageLayout>),
@@ -543,7 +545,7 @@ impl UiLayout {
             enabled: !state.busy,
         };
 
-        // 8 navigation tabs
+        // 9 navigation tabs
         let tab_labels = [
             (Page::Status, s.tab_status),
             (Page::Fans, s.tab_fans),
@@ -552,6 +554,7 @@ impl UiLayout {
             (Page::Gpu, s.tab_gpu),
             (Page::UnbloatHp, s.tab_unbloat),
             (Page::Hall, "Hall"),
+            (Page::Lab, "Lab"),
             (Page::Settings, s.tab_settings),
         ];
         let tabs_inner_w = w - PAD_X * 2.0;
@@ -721,6 +724,51 @@ impl UiLayout {
 
         // 4. Active page layout
         let (page, end_y) = match state.page {
+            Page::Lab => {
+                let width = (card_w - 52.0) / 3.0;
+                const GROUPS: [&[usize]; 4] = [
+                    &[0, 1, 2, 3, 4, 5],
+                    &[6, 7, 8, 9, 10, 11],
+                    &[12, 13, 14, 15, 16, 26, 17, 25, 27],
+                    &[18, 19, 24, 20, 21, 22, 23],
+                ];
+                let mut section_ys = [0.0_f32; 4];
+                let mut buttons = Vec::with_capacity(28);
+                let mut cy = 48.0_f32;
+                for (g_idx, ids) in GROUPS.iter().enumerate() {
+                    section_ys[g_idx] = cy;
+                    cy += 28.0;
+                    for (slot, &id) in ids.iter().enumerate() {
+                        let row = slot / 3;
+                        let col = slot % 3;
+                        let top = y + cy + row as f32 * 43.0;
+                        let demo_ok = matches!(id, 0..=4 | 9 | 11);
+                        buttons.push(ButtonItem {
+                            rect: Rect::new(
+                                card_x + 16.0 + col as f32 * (width + 10.0),
+                                top,
+                                width,
+                                35.0,
+                            ),
+                            label: crate::lab::label(state, id),
+                            action: ActionId::Lab(id),
+                            enabled: !state.busy && (!state.demo_mode || demo_ok),
+                            style: if crate::lab::enabled(state, id) {
+                                ButtonStyle::SegmentActive
+                            } else {
+                                ButtonStyle::Secondary
+                            },
+                        });
+                    }
+                    let rows = ids.len().div_ceil(3);
+                    cy += rows as f32 * 43.0 + 12.0;
+                }
+                let card_h = cy + 6.0;
+                (
+                    PageLayout::Lab(buttons, Rect::new(card_x, y, card_w, card_h), section_ys),
+                    y + card_h,
+                )
+            }
             Page::Hall => {
                 let cards = crate::hall::Mode::ALL.map(|mode| {
                     let top = y + mode as usize as f32 * 184.0;
@@ -891,6 +939,13 @@ impl UiLayout {
         }
 
         match &self.page {
+            PageLayout::Lab(btns, _, _) => {
+                for btn in btns {
+                    if btn.enabled && btn.rect.contains(px, cy) {
+                        return Some(HitResult::Action(btn.action.clone()));
+                    }
+                }
+            }
             PageLayout::Hall(cards, folder, chrome) => {
                 if chrome.enabled && chrome.rect.contains(px, cy) {
                     return Some(HitResult::Action(ActionId::HallChrome));
@@ -1603,7 +1658,6 @@ fn compute_profiles_page(
     let inner_x = card_x + 16.0;
     let inner_w = card_w - 32.0;
 
-    let can_apply = state.can_apply_profile();
     let locked_banner = if !state.has_feature(Feature::Thermal) && !state.has_feature(Feature::Fan)
     {
         let b = feature_locked_banner(Feature::Thermal, lang, card_x, y, card_w);
@@ -1691,7 +1745,7 @@ fn compute_profiles_page(
             } else {
                 ButtonStyle::Primary
             },
-            enabled: can_apply,
+            enabled: state.can_apply_profile(&profile),
         };
         let delete_btn = if !builtin {
             Some(ButtonItem {
@@ -2624,14 +2678,14 @@ mod tests {
         }
     }
     #[test]
-    fn all_eight_pages_compute_cleanly_and_hit_test_tabs() {
+    fn all_nine_pages_compute_cleanly_and_hit_test_tabs() {
         let mut state = AppState::new(true, UiSettings::default(), false);
         state.update_status(DemoBackend::new().status());
 
         for page in Page::ALL {
             state.page = page;
             let layout = UiLayout::compute(&state, 980.0, 740.0);
-            assert_eq!(layout.tabs.len(), 8);
+            assert_eq!(layout.tabs.len(), 9);
             assert!(layout.content_height > 100.0);
 
             // Mandatory footer buttons always clickable
@@ -2645,6 +2699,39 @@ mod tests {
                 layout.hit_test(&state, gh.x + 5.0, gh.y + 5.0),
                 Some(ActionId::GitHubFeedback)
             );
+        }
+
+        // Verify Lab section headers and 28 buttons never overlap each other or exceed card bounds
+        state.page = Page::Lab;
+        let lab_layout = UiLayout::compute(&state, 980.0, 740.0);
+        if let PageLayout::Lab(buttons, card, section_ys) = &lab_layout.page {
+            assert_eq!(buttons.len(), 28);
+            for (i, a) in buttons.iter().enumerate() {
+                assert!(a.rect.y >= card.y && a.rect.bottom() <= card.bottom());
+                for &sy in section_ys {
+                    let header_top = card.y + sy;
+                    let header_bot = header_top + 24.0;
+                    let overlaps_header = a.rect.y < header_bot && a.rect.bottom() > header_top;
+                    assert!(
+                        !overlaps_header,
+                        "Lab button '{}' overlaps section header at y={}",
+                        a.label, header_top
+                    );
+                }
+                for b in &buttons[i + 1..] {
+                    let overlaps = a.rect.x < b.rect.right()
+                        && a.rect.right() > b.rect.x
+                        && a.rect.y < b.rect.bottom()
+                        && a.rect.bottom() > b.rect.y;
+                    assert!(
+                        !overlaps,
+                        "Lab buttons '{}' and '{}' overlap",
+                        a.label, b.label
+                    );
+                }
+            }
+        } else {
+            panic!("expected PageLayout::Lab");
         }
     }
 

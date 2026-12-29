@@ -181,7 +181,7 @@ pub(super) const TEXT: Strings = Strings {
     setting_disabled: "إيقاف",
     section_settings_about: "حول التطبيق والذاكرة",
     setting_memory_label: "استهلاك الواجهة للذاكرة",
-    footer_tagline: "v0.0.1 · بلا تعريف إضافي · bykyo",
+    footer_tagline: concat!("v",env!("CARGO_PKG_VERSION")," · بلا تعريف إضافي · bykyo"),
     btn_buy_me_a_coffee: "Buy Me a Coffee",
     btn_github_feedback: "ملاحظات GitHub",
     toast_probe_copied: "نُسخ تقرير JSON وفُتحت صفحة GitHub Issues.",

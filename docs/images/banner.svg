@@ -9,6 +9,6 @@
 <text x="130" y="147" font-size="44" font-weight="700">bykyo<tspan fill="#ffdd00">.</tspan></text>
 <text x="130" y="366" font-size="27" fill="#ffdd00" letter-spacing="7">HP VICTUS  /  OMEN</text>
 <text x="117" y="552" font-size="172" font-weight="700" letter-spacing="-8">V-Control<tspan fill="#ffdd00">.</tspan></text>
-<text x="130" y="656" font-size="44" fill="#c5c5cc">Fanlar, güç profilleri ve Hall testleri</text>
+<text x="130" y="656" font-size="44" fill="#c5c5cc">Fanlar, güç profilleri, Hall analizi ve Lab</text>
 <path d="M130 898 H1790" stroke="#34343b" stroke-width="2"/>
-<text x="130" y="967" font-size="29" letter-spacing="4">WINDOWS   /   RUST</text><text x="1790" y="967" font-size="32" text-anchor="end" fill="#ffdd00">v0.0.1</text></g></svg>
+<text x="130" y="967" font-size="29" letter-spacing="4">WINDOWS   /   RUST</text><text x="1790" y="967" font-size="32" text-anchor="end" fill="#ffdd00">v0.0.2</text></g></svg>

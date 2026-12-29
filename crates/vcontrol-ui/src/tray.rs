@@ -318,11 +318,10 @@ impl TrayManager {
 
             // Profiles submenu
             if let Ok(prof_menu) = CreatePopupMenu() {
-                let can_profile = state.can_apply_profile();
                 let profiles = state.all_profiles();
                 for (idx, p) in profiles.iter().take(32).enumerate() {
                     let mut flags = MF_STRING;
-                    if !can_profile {
+                    if !state.can_apply_profile(p) {
                         flags |= MF_GRAYED;
                     }
                     if state

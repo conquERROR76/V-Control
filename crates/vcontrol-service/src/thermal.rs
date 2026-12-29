@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use vcontrol_core::board;
 use vcontrol_core::control::{
-    CPU_OVERRIDE_C, CurvePoint, FAN_COUNT, FanSetting, Feature, GPU_OVERRIDE_C, GpuPower,
-    Keyboard, MAX_MANUAL_RPM, MIN_MANUAL_RPM, MuxMode, Profile,
+    CurvePoint, FanSetting, Feature, GpuPower, Keyboard, MuxMode, Profile, CPU_OVERRIDE_C,
+    FAN_COUNT, GPU_OVERRIDE_C, MAX_MANUAL_RPM, MIN_MANUAL_RPM,
 };
 use vcontrol_core::protocol::{ErrorCode, ThermalMode};
 
@@ -118,33 +118,7 @@ impl Sleeper for StdSleeper {
     }
 }
 
-/// Linearly interpolates a single fan curve at `temp_c`.
-pub fn evaluate_single_curve(points: &[CurvePoint], temp_c: u32) -> u32 {
-    if points.is_empty() {
-        return MAX_MANUAL_RPM;
-    }
-    if temp_c <= points[0].temp_c {
-        return points[0].rpm;
-    }
-    let last = &points[points.len() - 1];
-    if temp_c >= last.temp_c {
-        return last.rpm;
-    }
-    for w in points.windows(2) {
-        let p0 = w[0];
-        let p1 = w[1];
-        if temp_c >= p0.temp_c && temp_c <= p1.temp_c {
-            let dt = p1.temp_c.saturating_sub(p0.temp_c);
-            if dt == 0 {
-                return p1.rpm;
-            }
-            let dr = p1.rpm.saturating_sub(p0.rpm);
-            let frac_num = u64::from(temp_c - p0.temp_c) * u64::from(dr);
-            return p0.rpm + (frac_num / u64::from(dt)) as u32;
-        }
-    }
-    last.rpm
-}
+use vcontrol_core::control::evaluate_single_curve;
 
 /// Evaluates per-fan curves against the hotter of CPU and GPU temperatures,
 /// clamped by `bounds`. Returns `None` if neither sensor is available.
@@ -489,7 +463,10 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
         }
     }
 
-    fn write_manual_rpm_checked(&mut self, rpm: [u32; FAN_COUNT]) -> Result<(), (ErrorCode, String)> {
+    fn write_manual_rpm_checked(
+        &mut self,
+        rpm: [u32; FAN_COUNT],
+    ) -> Result<(), (ErrorCode, String)> {
         // Hard safety check before calling hardware layer.
         for (i, &r) in rpm.iter().enumerate() {
             if r == 0 || !(MIN_MANUAL_RPM..=MAX_MANUAL_RPM).contains(&r) {
@@ -596,10 +573,7 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
     /// Sets GPU MUX mode via `0x52`. Always reports reboot required on success.
     pub fn set_mux_mode(&mut self, mode: MuxMode) -> Result<MuxWriteResult, (ErrorCode, String)> {
         self.require_feature(Feature::Mux)?;
-        let res = self
-            .hw
-            .set_mux_mode(mode)
-            .map_err(|e| (ErrorCode::Os, e))?;
+        let res = self.hw.set_mux_mode(mode).map_err(|e| (ErrorCode::Os, e))?;
         self.mux_mode = Some(mode);
         self.mux_reboot_pending = res.reboot_required;
         Ok(res)
@@ -619,7 +593,10 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
 
         // All-or-nothing pre-check before mutating any hardware state.
         self.require_feature(Feature::Thermal)?;
-        if matches!(profile.fans, FanSetting::Manual { .. } | FanSetting::Curve { .. }) {
+        if matches!(
+            profile.fans,
+            FanSetting::Manual { .. } | FanSetting::Curve { .. }
+        ) {
             self.require_feature(Feature::Fan)?;
         }
         if profile.gpu_power.is_some() {
@@ -1209,7 +1186,9 @@ mod tests {
         ctrl.set_fans(FanSetting::Manual { rpm: [6000, 6100] }, Some(50))
             .unwrap();
         assert_eq!(ctrl.fan_setting(), FanSetting::Manual { rpm: [5500, 5800] });
-        assert!(hw.calls().contains(&"0x2E:set_fan_rpm(5500,5800)".to_string()));
+        assert!(hw
+            .calls()
+            .contains(&"0x2E:set_fan_rpm(5500,5800)".to_string()));
 
         // Auto handback uses exact 3-step sequence and never sends 0x2E(0,0).
         hw.calls.lock().unwrap().clear();
@@ -1242,7 +1221,9 @@ mod tests {
 
         // CPU=60, GPU=70 -> hotter is 70 -> 75% between 40 and 80 => [4250, 4600]
         ctrl.set_fans(curve, Some(70)).unwrap();
-        assert!(hw.calls().contains(&"0x2E:set_fan_rpm(4250,4600)".to_string()));
+        assert!(hw
+            .calls()
+            .contains(&"0x2E:set_fan_rpm(4250,4600)".to_string()));
         assert!(!ctrl.thermal_override());
 
         // GPU hits GPU_OVERRIDE_C (84) -> forces Max Fan override
@@ -1261,7 +1242,10 @@ mod tests {
         ctrl.tick_background(Some(79));
         assert!(!ctrl.thermal_override());
         assert!(hw.calls().iter().any(|c| c == "0x27:set_max_fan(false)"));
-        assert!(hw.calls().iter().any(|c| c.starts_with("0x2E:set_fan_rpm(")));
+        assert!(hw
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("0x2E:set_fan_rpm(")));
     }
 
     #[test]
@@ -1279,7 +1263,9 @@ mod tests {
             ctrl.tick_background(None);
         }
         assert_eq!(ctrl.fan_setting(), FanSetting::Auto);
-        assert!(hw.calls().contains(&"0x1A:restore_bios_auto(1)".to_string()));
+        assert!(hw
+            .calls()
+            .contains(&"0x1A:restore_bios_auto(1)".to_string()));
 
         // Re-enter manual mode and simulate fan stall (0 RPM readback) -> hands back to Auto.
         *hw.cpu_temp.lock().unwrap() = Some(55);
@@ -1291,7 +1277,9 @@ mod tests {
             ctrl.tick_background(Some(55));
         }
         assert_eq!(ctrl.fan_setting(), FanSetting::Auto);
-        assert!(hw.calls().contains(&"0x1A:restore_bios_auto(1)".to_string()));
+        assert!(hw
+            .calls()
+            .contains(&"0x1A:restore_bios_auto(1)".to_string()));
     }
 
     #[test]
@@ -1305,7 +1293,9 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.0, ErrorCode::Os);
         assert_eq!(ctrl.fan_setting(), FanSetting::Auto);
-        assert!(hw.calls().contains(&"0x1A:restore_bios_auto(1)".to_string()));
+        assert!(hw
+            .calls()
+            .contains(&"0x1A:restore_bios_auto(1)".to_string()));
     }
 
     #[test]

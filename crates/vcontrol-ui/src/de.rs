@@ -177,7 +177,7 @@ pub(super) const TEXT:Strings=Strings {
     setting_disabled: "Aus",
     section_settings_about: "Info und Speicher",
     setting_memory_label: "Speicher der Oberfläche",
-    footer_tagline: "v0.0.1 · Ohne Treiber · bykyo",
+    footer_tagline: concat!("v",env!("CARGO_PKG_VERSION")," · Ohne Treiber · bykyo"),
     btn_buy_me_a_coffee: "Buy Me a Coffee",
     btn_github_feedback: "GitHub-Feedback",
     toast_probe_copied: "JSON-Bericht kopiert und GitHub Issues geöffnet.",

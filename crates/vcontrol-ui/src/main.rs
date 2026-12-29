@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analysis;
 mod app;
 mod demo;
 mod hall;
 mod i18n;
 mod icon;
 mod ipc;
+mod lab;
 mod layout;
 mod omen_key;
+mod power_tools;
 mod render;
 mod settings;
 mod state;

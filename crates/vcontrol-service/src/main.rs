@@ -35,11 +35,11 @@ use vcontrol_core::board;
 use vcontrol_core::protocol::{Request, Response, Status};
 use windows::Win32::Foundation::BOOL;
 use windows::Win32::System::Console::{
-    CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler,
+    SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
 };
 
-use crate::heartbeat::{HeartbeatPayload, heartbeat_path, now_unix_ms, touch_heartbeat};
-use crate::ipc::{ShutdownSignal, run_pipe_server};
+use crate::heartbeat::{heartbeat_path, now_unix_ms, touch_heartbeat, HeartbeatPayload};
+use crate::ipc::{run_pipe_server, ShutdownSignal};
 use crate::nvml::NvmlMonitor;
 use crate::omen_key::OmenKeyListener;
 use crate::security::OMEN_KEY_EVENT_NAME;
@@ -51,7 +51,10 @@ use crate::wmi::{SystemIdentity, WmiWorker};
 static CONSOLE_SHUTDOWN: OnceLock<Arc<ShutdownSignal>> = OnceLock::new();
 
 unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
-    if matches!(ctrl_type, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
+    if matches!(
+        ctrl_type,
+        CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT
+    ) {
         if let Some(sig) = CONSOLE_SHUTDOWN.get() {
             sig.trigger();
             return BOOL(1);
@@ -95,6 +98,16 @@ impl ServiceRuntime {
     }
 
     pub fn handle_request(&self, req: Request) -> Response {
+        if !matches!(
+            req,
+            Request::GetStatus | Request::RunProbe | Request::RestoreAuto
+        ) && verify::in_progress()
+        {
+            return Response::Error {
+                code: vcontrol_core::protocol::ErrorCode::VerificationFailed,
+                message: "Verification in progress".into(),
+            };
+        }
         match req {
             Request::GetStatus => Response::Status(self.build_status()),
             Request::RunProbe => Response::Probe(self.build_probe_report()),
@@ -193,10 +206,7 @@ impl ServiceRuntime {
     pub fn tick_background(&self) -> HeartbeatPayload {
         // Only poll NVML from the background loop while a manual/curve/max fan override
         // is active, avoiding unnecessary wake-ups of a sleeping Optimus dGPU in Auto mode.
-        let needs_gpu_sensor = self
-            .thermal
-            .lock()
-            .is_ok_and(|t| t.needs_auto_handback());
+        let needs_gpu_sensor = self.thermal.lock().is_ok_and(|t| t.needs_auto_handback());
         let gpu_temp_c = if needs_gpu_sensor {
             self.nvml.read(false).temp_c
         } else {
@@ -256,7 +266,7 @@ impl ServiceRuntime {
             mode,
             fan_rpm,
             gpu_temp_c: gpu.temp_c,
-            gpu_power_w: gpu.power_w,
+            gpu_power_w: gpu.power_w,gpu_mhz:gpu.graphics_mhz,
             services,
             has_snapshot,
             cpu_temp_c,
@@ -300,7 +310,7 @@ impl ServiceRuntime {
             "nvml": {
                 "available": gpu.available,
                 "gpu_temp_c": gpu.temp_c,
-                "gpu_power_w": gpu.power_w,
+                "gpu_power_w": gpu.power_w,"gpu_mhz":gpu.graphics_mhz,
             },
             "hp_services": services,
             "ipc": {
@@ -350,7 +360,9 @@ pub fn run_service_runtime(
         .map_err(|e| format!("failed to spawn heartbeat thread: {e}"))?;
 
     let pipe_runtime = runtime.clone();
-    let pipe_res = run_pipe_server(shutdown.clone(), move |req| pipe_runtime.handle_request(req));
+    let pipe_res = run_pipe_server(shutdown.clone(), move |req| {
+        pipe_runtime.handle_request(req)
+    });
 
     shutdown.trigger();
     let _ = hb_thread.join();
@@ -428,6 +440,10 @@ fn main() {
         Some("uninstall") => install::uninstall_services(),
         Some("run-console") => run_console(),
         Some("--probe") | Some("probe") => run_probe_cli(),
+        Some("verify-ui") => verify::wizard(
+            rest.first().is_some_and(|s| s == "fan"),
+            rest.get(1).map_or("EN", String::as_str),
+        ),
         Some("verify") => verify::run_verify_cli(),
         Some("status") => cli::run_status_cli(rest),
         Some("set-fans") => cli::run_set_fans_cli(rest),

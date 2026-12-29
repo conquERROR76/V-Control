@@ -25,12 +25,13 @@ pub enum Page {
     Gpu,
     UnbloatHp,
     Hall,
+    Lab,
     Settings,
 }
 
 impl Page {
     #[cfg(test)]
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Status,
         Page::Fans,
         Page::Profiles,
@@ -38,6 +39,7 @@ impl Page {
         Page::Gpu,
         Page::UnbloatHp,
         Page::Hall,
+        Page::Lab,
         Page::Settings,
     ];
 
@@ -49,6 +51,7 @@ impl Page {
             "keyboard" | "kb" | "klavye" => Some(Self::Keyboard),
             "gpu" => Some(Self::Gpu),
             "unbloathp" | "unbloat" => Some(Self::UnbloatHp),
+            "lab" => Some(Self::Lab),
             "hall" => Some(Self::Hall),
             "settings" | "ayarlar" => Some(Self::Settings),
             _ => None,
@@ -87,10 +90,12 @@ pub enum ModalState {
     ConfirmMuxSwitch(MuxMode),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TempSample {
     pub cpu_c: Option<u32>,
     pub gpu_c: Option<u32>,
+    pub gpu_mhz: Option<u32>,
+    pub gpu_w: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +248,8 @@ impl RamSavingsTracker {
 }
 
 pub struct AppState {
+    pub switches: [bool; 6],
+    pub bios_changed: bool,
     pub hall: crate::hall::Diagnostics,
     pub demo_mode: bool,
     pub demo_override: bool,
@@ -297,12 +304,14 @@ impl AppState {
                     (49.0 + (phase * 0.8 + 0.7).cos() * 4.0 + (i as f32 * 0.06)).round() as u32;
                 temp_history.push_back(TempSample {
                     cpu_c: Some(cpu),
-                    gpu_c: Some(gpu),
+                    gpu_c: Some(gpu),gpu_mhz:None,gpu_w:None,
                 });
             }
         }
 
         Self {
+            switches: [false; 6],
+            bios_changed: false,
             hall: Default::default(),
             demo_mode,
             demo_override: false,
@@ -330,7 +339,7 @@ impl AppState {
             curves: [balanced.clone(), balanced],
             selected_curve_pt: [1, 1],
             fans_synced: false,
-            active_profile: Some("Balanced".to_string()),
+            active_profile: demo_mode.then(|| "Balanced".to_string()),
             profile_name_draft: String::new(),
             kb_draft: Keyboard {
                 on: true,
@@ -368,7 +377,7 @@ impl AppState {
             }
             self.temp_history.push_back(TempSample {
                 cpu_c: status.cpu_temp_c,
-                gpu_c: status.gpu_temp_c,
+                gpu_c: status.gpu_temp_c,gpu_mhz:status.gpu_mhz,gpu_w:status.gpu_power_w,
             });
         }
 
@@ -439,8 +448,11 @@ impl AppState {
         self.has_feature(feature) && !self.busy
     }
 
-    pub fn can_apply_profile(&self) -> bool {
-        (self.has_feature(Feature::Thermal) || self.has_feature(Feature::Fan)) && !self.busy
+    pub fn can_apply_profile(&self, p: &Profile) -> bool {
+        self.feature_writable(Feature::Thermal)
+            && (matches!(p.fans, FanSetting::Auto | FanSetting::Max)
+                || self.has_feature(Feature::Fan))
+            && (p.gpu_power.is_none() || self.has_feature(Feature::GpuPower))
     }
 
     pub fn thermal_override_active(&self) -> bool {
@@ -615,7 +627,9 @@ impl AppState {
         } else {
             self.settings.custom_profiles.push(profile);
         }
-        self.active_profile = Some(clean_name.clone());
+        if self.active_profile.as_deref() == Some(&clean_name) {
+            self.active_profile = None;
+        }
         self.profile_name_draft.clear();
         Ok(clean_name)
     }
@@ -929,6 +943,20 @@ mod tests {
         assert_eq!(state.curves[0].len(), 4);
     }
 
+    #[test]
+    fn profiles_require_every_requested_feature() {
+        let mut state = AppState::new(false, Default::default(), false);
+        assert!(state.active_profile.is_none());
+        let mut st = DemoBackend::new().status();
+        st.features = vec![Feature::Thermal];
+        state.update_status(st);
+        let mut p = state.find_profile("Balanced").unwrap();
+        assert!(!state.can_apply_profile(&p));
+        p.gpu_power = None;
+        assert!(state.can_apply_profile(&p));
+        p.fans = FanSetting::Manual { rpm: [3000, 4000] };
+        assert!(!state.can_apply_profile(&p));
+    }
     #[test]
     fn custom_profile_save_and_delete() {
         let mut state = AppState::new(true, UiSettings::default(), false);

@@ -36,6 +36,7 @@ pub struct GpuReading {
     pub available: bool,
     pub temp_c: Option<u32>,
     pub power_w: Option<f32>,
+    pub graphics_mhz:Option<u32>,
 }
 
 struct NvmlLib {
@@ -45,6 +46,7 @@ struct NvmlLib {
     get_handle: FnNvmlDeviceGetHandleByIndex,
     get_temp: FnNvmlDeviceGetTemperature,
     get_power: FnNvmlDeviceGetPowerUsage,
+    get_clock:Option<FnNvmlDeviceGetTemperature>,
 }
 
 // SAFETY: NVML function pointers are process-global and serialized behind a `Mutex`.
@@ -103,6 +105,7 @@ impl NvmlLib {
                 get_count: std::mem::transmute::<RawProc, FnNvmlDeviceGetCount>(get_count),
                 get_handle: std::mem::transmute::<RawProc, FnNvmlDeviceGetHandleByIndex>(get_handle),
                 get_temp: std::mem::transmute::<RawProc, FnNvmlDeviceGetTemperature>(get_temp),
+                get_clock:GetProcAddress(module,PCSTR(c"nvmlDeviceGetClockInfo".as_ptr().cast())).map(|p|std::mem::transmute::<RawProc,FnNvmlDeviceGetTemperature>(p)),
                 get_power: std::mem::transmute::<RawProc, FnNvmlDeviceGetPowerUsage>(get_power),
             })
         }
@@ -120,7 +123,7 @@ impl NvmlLib {
                 return GpuReading {
                     available: true,
                     temp_c: None,
-                    power_w: None,
+                    power_w: None,graphics_mhz:None,
                 };
             }
 
@@ -141,6 +144,7 @@ impl NvmlLib {
             GpuReading {
                 available: true,
                 temp_c,
+                graphics_mhz:self.get_clock.and_then(|read|{let mut mhz=0; (read(dev,0,&mut mhz)==NVML_SUCCESS && mhz>0).then_some(mhz)}),
                 power_w,
             }
         }

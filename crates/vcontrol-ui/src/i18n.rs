@@ -460,7 +460,7 @@ const TR: Strings = Strings {
     section_settings_about: "Uygulama ve Kaynak Kullanımı",
     setting_memory_label: "Arayüz Bellek Kullanımı (Working Set)",
 
-    footer_tagline: "v0.0.1 · Sürücüsüz (WMI + NVML) · bykyo",
+    footer_tagline: concat!("v",env!("CARGO_PKG_VERSION")," · Sürücüsüz (WMI + NVML) · bykyo"),
     btn_buy_me_a_coffee: "Buy Me a Coffee",
     btn_github_feedback: "GitHub Öneri / Geri Bildirim",
 
@@ -679,7 +679,7 @@ const EN: Strings = Strings {
     section_settings_about: "About & Memory Footprint",
     setting_memory_label: "UI Memory Usage (Working Set)",
 
-    footer_tagline: "v0.0.1 · Driverless (WMI + NVML) · bykyo",
+    footer_tagline: concat!("v",env!("CARGO_PKG_VERSION")," · Driverless (WMI + NVML) · bykyo"),
     btn_buy_me_a_coffee: "Buy Me a Coffee",
     btn_github_feedback: "GitHub Feedback",
 

@@ -662,6 +662,33 @@ impl Renderer {
             }
 
             match &layout.page {
+                PageLayout::Lab(buttons, card, section_ys) => {
+                    c.fill_rounded(*card, 10., theme::CARD);
+                    let row = |y| Rect::new(card.x + 16., card.y + y, card.w - 32., 24.);
+                    c.draw_text(
+                        &crate::lab::summary(state),
+                        fonts.small,
+                        row(12.),
+                        if state.bios_changed {
+                            theme::WARNING
+                        } else {
+                            theme::TEXT_MUTED
+                        },
+                        TXT_LEFT_CENTER,
+                    );
+                    for (i, title) in crate::lab::sections(state.lang()).iter().enumerate() {
+                        c.draw_text(
+                            title,
+                            fonts.section,
+                            row(section_ys[i]),
+                            theme::ACCENT,
+                            TXT_LEFT_CENTER,
+                        );
+                    }
+                    for btn in buttons {
+                        draw_button(&mut c, fonts, btn, hovered);
+                    }
+                }
                 PageLayout::Hall(cards, folder, chrome) => {
                     draw_button(&mut c, fonts, folder, hovered);
                     let h = &state.hall;

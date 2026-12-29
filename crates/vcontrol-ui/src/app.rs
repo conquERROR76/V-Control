@@ -90,6 +90,10 @@ enum DragState {
 }
 
 struct AppWindow {
+    recorder: crate::analysis::Recorder,
+    tools: crate::power_tools::Tools,
+    automation: crate::lab::Automation,
+    pending_profile: Option<String>,
     hwnd: HWND,
     dpi: f32,
     client_px_w: u32,
@@ -110,6 +114,8 @@ struct AppWindow {
     icon_small: Option<HICON>,
 }
 
+#[path = "lab_actions.rs"]
+mod lab_actions;
 impl AppWindow {
     fn logical_size(&self) -> (f32, f32) {
         let scale = (self.dpi / 96.0).max(1.0);
@@ -210,7 +216,7 @@ impl AppWindow {
             let _ = KillTimer(self.hwnd, TIMER_POLL_ID);
             if self.visible {
                 let _ = SetTimer(self.hwnd, TIMER_POLL_ID, POLL_VISIBLE_MS, None);
-            } else if TrayManager::needs_background_poll(&self.state) {
+            } else if !self.state.demo_mode || TrayManager::needs_background_poll(&self.state) {
                 let _ = SetTimer(self.hwnd, TIMER_POLL_ID, POLL_TRAY_MS, None);
             }
         }
@@ -225,6 +231,8 @@ impl AppWindow {
             PowerSource::Unknown => None,
         };
         if allow_autoswitch
+            && self.automation.last.is_none()
+            && self.state.hall.active.is_none()
             && self.state.settings.auto_switch_power
             && is_ac.is_some()
             && self.last_ac_state.is_some()
@@ -470,13 +478,13 @@ impl AppWindow {
     }
 
     fn apply_profile_by_name(&mut self, name: &str) {
-        if !self.state.can_apply_profile() {
-            return;
-        }
         let Some(profile) = self.state.find_profile(name) else {
             return;
         };
-        self.state.active_profile = Some(profile.name.clone());
+        if !self.state.can_apply_profile(&profile) {
+            return;
+        }
+        self.pending_profile = Some(profile.name.clone());
         self.state.busy = true;
         self.state.fans_synced = false;
         self.ipc.send(IpcCommand::RunAction {
@@ -488,6 +496,7 @@ impl AppWindow {
 
     fn dispatch_action(&mut self, action: ActionId) {
         match action {
+            ActionId::Lab(id) => self.lab_action(id),
             ActionId::HallChrome => {
                 if self.state.hall.active.is_none() {
                     self.dispatch_action(ActionId::Hall(crate::hall::Mode::Observe));
@@ -932,6 +941,17 @@ impl AppWindow {
                     if let Some(st) = refreshed_status {
                         self.state.update_status(st);
                     }
+                    if matches!(tag, ActionTag::ApplyProfile) {
+                        let pending = self.pending_profile.take();
+                        self.state.active_profile = if result.is_ok() { pending } else { None };
+                    } else if result.is_ok()
+                        && matches!(
+                            tag,
+                            ActionTag::SetMode | ActionTag::SetFans | ActionTag::SetGpuPower
+                        )
+                    {
+                        self.state.active_profile = None;
+                    }
                     match result {
                         Ok(()) => {
                             let key = match tag {
@@ -1010,6 +1030,12 @@ impl AppWindow {
         }
         if let Some(omen) = &mut self.omen_listener {
             omen.shutdown();
+        }
+        if let Some(keyboard) = self.automation.original.take() {
+            self.ipc.send(IpcCommand::RunAction {
+                tag: ActionTag::SetKeyboard,
+                request: Request::SetKeyboard { keyboard },
+            });
         }
         self.ipc.shutdown();
         self.renderer.drop_render_target();
@@ -1142,6 +1168,10 @@ fn run_inner(config: LaunchConfig) -> i32 {
         hovered: None,
         hover_interactive: false,
         drag: DragState::None,
+        recorder: Default::default(),
+        tools: Default::default(),
+        automation: Default::default(),
+        pending_profile: None,
         last_ac_state: None,
         state,
         renderer,
@@ -1482,6 +1512,7 @@ unsafe extern "system" fn wnd_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY if wparam.0 == 781 => {
+            app.recorder.event("user_blackout");
             app.state.hall.mark();
             app.invalidate();
             LRESULT(0)
@@ -1490,14 +1521,37 @@ unsafe extern "system" fn wnd_proc(
             if wparam.0 == windows::Win32::UI::WindowsAndMessaging::PBT_POWERSETTINGCHANGE as usize
                 && lparam.0 != 0
             {
+                let old = app.state.hall.open;
                 app.state.hall.notify(lparam.0 as *const _);
+                if old != app.state.hall.open {
+                    app.recorder.event(if app.state.hall.open == Some(true) {
+                        "lid_open"
+                    } else {
+                        "lid_closed"
+                    });
+                }
+                let setting =
+                    lparam.0 as *const windows::Win32::System::Power::POWERBROADCAST_SETTING;
+                if (*setting).PowerSetting
+                    == windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE
+                    && (*setting).DataLength == 4
+                {
+                    app.recorder.event(if (*setting).Data[0] == 0 {
+                        "display_off"
+                    } else {
+                        "display_on"
+                    });
+                }
+
                 if app.state.page == Page::Hall {
                     app.invalidate();
                 }
             }
             if wparam.0 == 4 {
+                app.recorder.event("suspend");
                 app.state.hall.suspend();
             } else if wparam.0 == 18 {
+                app.recorder.event("resume");
                 app.state.hall.resume();
             }
             if wparam.0 == PBT_APMPOWERSTATUSCHANGE {
@@ -1523,6 +1577,16 @@ unsafe extern "system" fn wnd_proc(
                     app.invalidate();
                 }
             }
+            if wparam.0 == 77 {
+                let _ = KillTimer(hwnd, 77);
+                let n = app.automation.waiting;
+                if n > 0 {
+                    app.omen_action(n);
+                }
+            }
+            if wparam.0 == TIMER_POLL_ID && !app.state.demo_mode {
+                app.lab_tick();
+            }
             if wparam.0 == TIMER_POLL_ID && !app.state.busy {
                 app.refresh_power_source(true);
                 app.ipc.send(IpcCommand::PollStatus);
@@ -1534,7 +1598,21 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_APP_OMEN_TOGGLE => {
-            app.toggle_visibility();
+            if app.state.settings.lab.double == 0 && app.state.settings.lab.hold == 0 {
+                app.omen_action(1);
+            } else {
+                let a = &mut app.automation;
+                if a.waiting == 0 {
+                    a.pressed = Some(std::time::Instant::now())
+                }
+                a.waiting = a.waiting.saturating_add(1);
+                if a.waiting >= 2 && app.state.settings.lab.hold == 0 {
+                    let _ = KillTimer(hwnd, 77);
+                    app.omen_action(2);
+                } else {
+                    let _ = SetTimer(hwnd, 77, 650, None);
+                }
+            }
             LRESULT(0)
         }
         WM_APP_WAKE_INSTANCE => {
@@ -1633,6 +1711,23 @@ unsafe extern "system" fn wnd_proc(
                     }
                 }
                 _ => {}
+            }
+            LRESULT(0)
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_QUERYENDSESSION => {
+            app.recorder.event("shutdown");
+            LRESULT(1)
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_ENDSESSION => {
+            if wparam.0 != 0 {
+                app.recorder.event("endsession");
+                app.tools.restore_on_shutdown();
+                if let Some(keyboard) = app.automation.original.take() {
+                    app.ipc.send(IpcCommand::RunAction {
+                        tag: ActionTag::SetKeyboard,
+                        request: Request::SetKeyboard { keyboard },
+                    });
+                }
             }
             LRESULT(0)
         }

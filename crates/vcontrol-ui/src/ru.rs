@@ -177,7 +177,7 @@ pub(super) const TEXT:Strings=Strings {
     setting_disabled: "Выкл.",
     section_settings_about: "О программе и памяти",
     setting_memory_label: "Память интерфейса",
-    footer_tagline: "v0.0.1 · Без драйвера · bykyo",
+    footer_tagline: concat!("v",env!("CARGO_PKG_VERSION")," · Без драйвера · bykyo"),
     btn_buy_me_a_coffee: "Buy Me a Coffee",
     btn_github_feedback: "Отзыв на GitHub",
     toast_probe_copied: "Отчёт JSON скопирован. Открыт GitHub Issues.",

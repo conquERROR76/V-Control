@@ -25,6 +25,7 @@ pub enum TrayTempDisplay {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiSettings {
+    pub lab: crate::lab::Config,
     pub lang: Lang,
     pub tray_mode: TrayMode,
     /// Visual fan index (0 = Left, 1 = Right) assigned to tray icon slot 1.
@@ -50,6 +51,7 @@ pub struct UiSettings {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
+            lab: Default::default(),
             lang: Lang::Tr,
             tray_mode: TrayMode::SingleLogo,
             tray_slot1_fan: 0,

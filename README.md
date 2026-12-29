@@ -1,46 +1,86 @@
-![V-Control · bykyo](docs/images/banner.svg)
+<p align="center">
+  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.2" width="100%" />
+</p>
 
 # V-Control.
 
-HP Victus ve OMEN için Türkçe, İngilizce, Almanca, Rusça ve Arapça Windows kontrol paneli. Fanları ve güç profillerini yönetir, kapak ve ekran olaylarını izler. Özel bir çekirdek sürücüsü kurmaz.
+**HP Victus ve OMEN için sürücüsüz, 5 dilli Windows kontrol, teşhis ve güç otomasyonu merkezi.**
+*Driverless, 5-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
 
-**[v0.0.1 indir](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.1)** · [Hall rehberi](docs/HALL.md) · [HP yazılımları](docs/HP-BLOATWARE.md) · [Geri bildirim](https://github.com/conquERROR76/V-Control/issues) · [Buy Me a Coffee](https://buymeacoffee.com/bykyo)
+<p>
+  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.2"><img src="https://img.shields.io/badge/Release-v0.0.2-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.2" /></a>
+  <img src="https://img.shields.io/badge/Theme-bykyo_Brand-FFDD00?style=for-the-badge&labelColor=18181D" alt="bykyo Brand Theme" />
+  <img src="https://img.shields.io/badge/Language-TR_|_EN_|_DE_|_RU_|_AR-F5F5F7?style=for-the-badge&labelColor=18181D" alt="Language TR EN DE RU AR" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5F5F7?style=for-the-badge&labelColor=0D0D0F" alt="License MIT" /></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-18181D?style=for-the-badge&labelColor=0D0D0F&logo=windows&logoColor=FFDD00" alt="Windows" />
+  <img src="https://img.shields.io/badge/Rust-Workspace-18181D?style=for-the-badge&labelColor=0D0D0F&logo=rust&logoColor=FFDD00" alt="Rust" />
+  <img src="https://img.shields.io/badge/Hardware-WMI_%2B_NVML-18181D?style=for-the-badge&labelColor=0D0D0F" alt="WMI + NVML" />
+  <img src="https://img.shields.io/badge/Kernel_Driver-None_(Anti--Cheat_Safe)-18181D?style=for-the-badge&labelColor=0D0D0F" alt="Driverless" />
+</p>
+
+<p>
+  <a href="https://buymeacoffee.com/bykyo"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-bykyo-FFDD00?style=for-the-badge&labelColor=0D0D0F&logo=buymeacoffee&logoColor=FFDD00" alt="Buy Me a Coffee" /></a>
+  <a href="https://github.com/conquERROR76/V-Control/issues"><img src="https://img.shields.io/badge/GitHub-Öneri_%2F_Feedback-F5F5F7?style=for-the-badge&labelColor=18181D&logo=github&logoColor=FFDD00" alt="GitHub Öneri / Feedback" /></a>
+</p>
+
+[Hızlı Başlangıç](#hızlı-başlangıç) · [Lab & Yeni Özellikler](#lab--teşhis-güç-ve-kişiselleştirme) · [Hall Sensörü Testleri](#hall-sensörü-testleri) · [Fanlar & Profiller](#fanlar-ve-profiller) · [Mimari](#mimari) · [Rehberler](docs/LAB.md)
+
+---
 
 ## Hızlı başlangıç
 
-1. Releases bölümünden **V-Control-v0.0.1-windows-x64.zip** dosyasını indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır. SHA-256 değerini sürümdeki dosyayla karşılaştırabilirsin.
-2. **Hall testleri için** doğrudan `vcontrol-ui.exe` açıp **Hall** sekmesine geç. Bu testler yönetici izni veya kurulu V-Control servisi istemez.
-3. **Donanım ve HP servisleri için** `kur.cmd` dosyasını çalıştır ve yönetici iznini onayla. Uygulamayı Başlat menüsünden aç. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
+1. [v0.0.2 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.2) sayfasından **V-Control-v0.0.2-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.2-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
+2. **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları için** doğrudan `vcontrol-ui.exe` dosyasını aç. Bu araçlar yönetici izni veya kurulu V-Control servisi istemez.
+3. **Donanım kontrolü ve HP servis yönetimi (UnbloatHP) için** `kur.cmd` dosyasını çalıştırıp yönetici iznini onayla. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
 
-## Ekran ve klavye ışığı birlikte kesildiğinde
+## Lab — Teşhis, güç ve kişiselleştirme
 
-**Chrome testi** yerel bir sayfada 10 dakika boyunca sabit görüntü, kaydırma ve çizim arasında geçiş yapar. **Gerçek kullanım** 30 dakika boyunca kapak, ekran gücü ve uyku olaylarını izler. **Ctrl + Alt + F8** gözlemini zaman damgasıyla işaretler. **Değişken yük** ve **CPU GHz** ayrı testlerdir. [Sonuçları yorumla](docs/HALL.md).
+**v0.0.2** ile eklenen **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
 
-![Hall ekranı · Servis kurulmadan doğrudan çalıştırılan uygulama](docs/images/hall-v001.png)
+![V-Control v0.0.2 Lab sekmesi](docs/images/lab-v002.png)
+
+| Kategori | Özellikler |
+|---|---|
+| **Teşhis & Güvenilirlik** | **Hall analiz merkezi**, **5 dakikalık kalıcı Kara Kutu** (uyku/kapanma/çökme kurtarma), **anonim HTML + otomatik PDF teknik servis raporu**, **GUI donanım doğrulama sihirbazı**, **iki aşamalı çift fan sağlık testi**, **BIOS değişiklik uyarısı**, **performans kaybı ve aylık termal trend analizi**, **donanım uyumluluk merkezi** |
+| **Akıllı Güç Yönetimi** | **Uygulama/oyun (EXE) bazlı otomatik profiller**, **Pilde 60 Hz / Prizde maks. Hz**, **otomatik CPU Turbo Boost kontrolü**, **pil sağlığı & anlık W + HP ABO + adaptör yetersizliği uyarısı**, **istek üzerine RTX GPU süreç listesi**, **Gece modu**, **AC-özel 30 dk crash-safe geçici kapak koruması** |
+| **Kişiselleştirme & Performans** | **Sıfır enjeksiyonlu click-through oyun içi HUD** (PresentMon/RTSS gerçek FPS, RAM, °C, RPM, W), **OMEN tuşu tek/çift/uzun basış ataması**, **sıcaklığa göre RGB + klavye ışık zaman aşımı/pilde kapatma**, **salt-okunur fan eğrisi simülatörü**, **anakart doğrulamalı profil paylaşımı (JSON)** |
+
+## Hall sensörü testleri
+
+**Chrome testi** yerel bir sayfada 10 dakika boyunca sabit görüntü, kaydırma ve grafik çizimi arasında geçiş yapar. **Gerçek kullanım** 30 dakika boyunca kapak, ekran gücü ve uyku olaylarını izler. **Ctrl + Alt + F8** ekran ve klavye ışığının birlikte kesildiği anı zaman damgasıyla işaretler; **Lab → Hall analizi ve servis raporu** bu verileri Windows Olay Günlüğü (`Display 4101`, `Kernel-Power 41/42/107/506/507`, `EventLog 6008`, `Kernel-Processor-Power 37`) ile eşleştirir. [Hall rehberi](docs/HALL.md).
+
+![V-Control v0.0.2 Hall ekranı](docs/images/hall-v002.png)
 
 ## Fanlar ve profiller
 
-İki fan için bağımsız RPM hedefleri ve sıcaklık eğrileri, tek veya çift tepsi simgesi, pil ve adaptör profilleri. GPU gücü, MUX ve klavye aydınlatması modele bağlıdır. Aşağıdaki görüntüler çalışan uygulamanın demo modundan alınmıştır.
+İki fan için bağımsız manuel RPM ve sıcaklık eğrileri, tek veya çift canlı RPM tepsi simgesi, pil ve adaptör profilleri. GPU gücü, MUX ve klavye aydınlatması modele bağlıdır. Profil seçimleri yalnızca servis donanıma başarıyla uyguladıktan sonra aktif olarak işaretlenir.
 
-![Fan eğrileri](docs/images/fans-v001.png)
-![Güç profilleri](docs/images/profiles-v001.png)
+![V-Control v0.0.2 Fan eğrileri](docs/images/fans-v002.png)
+![V-Control v0.0.2 Güç profilleri](docs/images/profiles-v002.png)
 
-**Donanım sınırı** · 8BD4 / F.32 üzerinde yazma doğrulanmadı. Doğrulanmamış işlevler kilitli kalır. `--probe` salt okunur rapor üretir. Yönetici `verify` komutu donanım ayarlarını değiştirebilir ve Hall testi için gerekmez. Fan veya performans modu için kullandığın HP uygulamalarını destek doğrulanana kadar koru.
+**Donanım sınırı** · `8BD4` üzerinde yazma özellikleri kullanıcı tarafından doğrulanana kadar kilitli kalır. Doğrulama sırasında her özellik tek tek denenir, hemen geri alınır ve BIOS güncellendiğinde yeniden doğrulama istenir. Fan veya performans modu için kullandığın HP yazılımlarını destek doğrulanana kadar koru ([HP yazılım rehberi](docs/HP-BLOATWARE.md)).
 
 ## Mimari
 
 ```mermaid
 flowchart LR
-    UI["vcontrol-ui\nYetkisiz Rust Arayüz + Tray"]
+    UI["vcontrol-ui\nYetkisiz Rust Arayüz + Tray + HUD"]
+    LAB["Lab & Analiz Motoru\nKara Kutu · Hall · Rapor · Güç Otomasyonu"]
     PIPE["ACL'li Named Pipe\n\\\\.\\pipe\\vcontrol-ipc"]
-    SVC["vcontrol-service\nYetkili Windows Servisi"]
-    WD["vcontrol-watchdog\nEmniyet Süreci"]
+    SVC["vcontrol-service\nYetkili Windows Servisi + Verify Sihirbazı"]
+    WD["vcontrol-watchdog\nBağımsız Emniyet Süreci"]
     WMI["HP WMI BIOS\nhpqBIntM & hpqBEvnt"]
     SCM["Windows SCM\nUnbloatHP + Rollback"]
-    NVML["NVIDIA NVML\nGPU Sensörü"]
-    DB["boards/*.json\nAnakart Veritabanı"]
+    NVML["NVIDIA NVML\nGPU Sensörü & Süreçler"]
+    WIN["Windows API\nOlay Günlüğü · Güç · Ekran · PDH"]
+    DB["boards/*.json & verified.json\nAnakart + BIOS Kilidi"]
 
-    UI --> HALL["Yerel Hall testleri · Windows güç bildirimleri ve PDH"]
+    UI --> LAB
+    LAB --> WIN
+    LAB --> NVML
     UI <--> PIPE
     PIPE <--> SVC
     SVC --> WMI
@@ -49,10 +89,22 @@ flowchart LR
     SVC --> DB
     WD -.-> SVC
     WD -.-> WMI
+    WD -.-> DB
 ```
+
+- **Arayüz ve Lab Katmanı (`vcontrol-ui`):** Standart kullanıcı yetkisiyle çalışır; 5 dilli arayüz, tek/çift tepsi simgeleri, Hall testleri, 5 dakikalık Kara Kutu, anonim HTML/PDF servis raporu, oyun içi click-through HUD ve güç/ekran/uygulama otomasyonlarını yönetir.
+- **Güvenli IPC Katmanı (`vcontrol-core` + Named Pipe):** Sıkı ACL politikaları ve boyut sınırlarıyla arayüz ile yetkili servis arasındaki tüm komutları ve anakart/BIOS doğrulama sözleşmesini taşır.
+- **Yetkili Servis Katmanı (`vcontrol-service`):** HP WMI BIOS (`hpqBIntM` / `hpqBEvnt`), Windows SCM (UnbloatHP + geri alma), NVML telemetrisi ve iki aşamalı donanım doğrulama sihirbazını (`verify` / `verify-ui`) çalıştırır.
+- **Emniyet Katmanı (`vcontrol-watchdog`):** Servis kalp atışını ve BIOS tutarlılığını izler; donma veya kopma durumunda fanları güvenli üç adımlı yöntemle BIOS Auto moduna devreder.
 
 ## Derleme
 
-Windows x64 üzerinde Rust MSVC araç zinciriyle `cargo test --workspace --locked` ve `cargo clippy --workspace --all-targets -- -D warnings` çalıştır. `scripts\package.ps1` dağıtım klasörünü ve ZIP paketini oluşturur.
+Windows x64 üzerinde Rust MSVC araç zinciriyle:
 
-[Servis ayrıntıları](docs/SERVICE.md) · [MIT lisansı](LICENSE)
+```powershell
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+[Lab rehberi](docs/LAB.md) · [Hall rehberi](docs/HALL.md) · [HP yazılımları](docs/HP-BLOATWARE.md) · [Servis ayrıntıları](docs/SERVICE.md) · [MIT lisansı](LICENSE)

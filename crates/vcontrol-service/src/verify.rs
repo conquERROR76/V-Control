@@ -14,8 +14,8 @@ use vcontrol_core::control::{Feature, GpuPower, Keyboard};
 use crate::heartbeat::now_unix_ms;
 use crate::security::is_elevated;
 use crate::store::{FileVerifiedStore, VerifiedStore};
-use crate::thermal::{HANDBACK_SETTLE_DELAY, Sleeper, StdSleeper, ThermalHardware};
-use crate::wmi::{DEFAULT_GPU_PEAK_TEMP_C, WmiWorker};
+use crate::thermal::{Sleeper, StdSleeper, ThermalHardware, HANDBACK_SETTLE_DELAY};
+use crate::wmi::WmiWorker;
 
 const VERIFY_FAN_SETTLE: Duration = Duration::from_secs(3);
 const VERIFY_RESTORE_SETTLE: Duration = Duration::from_secs(2);
@@ -66,7 +66,113 @@ impl VerifyPrompt for ConsolePrompt {
     }
 }
 
+use windows::{
+    core::{w, PCWSTR},
+    Win32::UI::WindowsAndMessaging::*,
+};
+
+use windows::Win32::{
+    Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE},
+    System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+};
+const GATE: PCWSTR = w!("Global\\VControlHardwareVerification");
+struct Gate(HANDLE);
+impl Drop for Gate {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+pub fn in_progress() -> bool {
+    unsafe {
+        OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, GATE)
+            .map(Gate)
+            .is_ok()
+    }
+}
+struct Wizard {
+    fan: bool,
+    details: String,
+    lang: usize,
+}
+impl Wizard {
+    fn dialog(&mut self, msg: &str, flags: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+        let body: Vec<u16> = format!("{}\n{}", self.details, msg)
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        self.details.clear();
+        unsafe {
+            MessageBoxW(
+                None,
+                PCWSTR(body.as_ptr()),
+                w!("V-Control · Hardware verification"),
+                flags | MB_SETFOREGROUND,
+            )
+        }
+    }
+}
+impl VerifyPrompt for Wizard {
+    fn info(&mut self, msg: &str) {
+        self.details.push_str(msg);
+        self.details.push('\n');
+    }
+    fn ask_yes_no_quit(&mut self, msg: &str) -> PromptAnswer {
+        if self.fan && !msg.contains("'Fan'") {
+            return PromptAnswer::No;
+        }
+        let q = [
+            "Bu test donanım ayarlarını geçici olarak değiştirir. Başlatılsın mı?",
+            "Temporarily change hardware settings for this test?",
+            "Hardware für diesen Test vorübergehend umstellen?",
+            "Временно изменить настройки устройства для теста?",
+            "هل تريد تغيير إعدادات الجهاز مؤقتًا للاختبار؟",
+        ][self.lang];
+        match self.dialog(
+            &format!("{msg}\n{q}"),
+            MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+        ) {
+            IDYES => PromptAnswer::Yes,
+            IDNO => PromptAnswer::No,
+            _ => PromptAnswer::Quit,
+        }
+    }
+    fn ask_confirm(&mut self, msg: &str) -> bool {
+        let q = [
+            "Yalnızca testi ve geri dönüşü doğruladıysanız onaylayın.",
+            "Confirm only after checking the result and restoration.",
+            "Nur bei erfolgreichem Test und Wiederherstellung bestätigen.",
+            "Подтвердите только после проверки результата и восстановления.",
+            "أكّد فقط بعد التحقق من النتيجة والاستعادة.",
+        ][self.lang];
+        self.dialog(
+            &format!("{msg}\n{q}"),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
+        ) == IDYES
+    }
+}
+pub fn wizard(fan: bool, code: &str) -> Result<(), String> {
+    let mut ui = Wizard {
+        fan,
+        details: String::new(),
+        lang: ["TR", "EN", "DE", "RU", "AR"]
+            .iter()
+            .position(|x| *x == code)
+            .unwrap_or(1),
+    };
+    let res = run(&mut ui);
+    ui.dialog(
+        res.as_ref()
+            .map_or_else(|e| e.as_str(), |_| "Verification complete."),
+        MB_OK,
+    );
+    res
+}
 pub fn run_verify_cli() -> Result<(), String> {
+    run(&mut ConsolePrompt)
+}
+fn run(prompt: &mut impl VerifyPrompt) -> Result<(), String> {
     if !is_elevated() {
         return Err(
             "`vcontrol-service verify` requires Administrator elevation (run from an elevated terminal)"
@@ -74,16 +180,26 @@ pub fn run_verify_cli() -> Result<(), String> {
         );
     }
 
+    let _gate = unsafe {
+        let guard = Gate(CreateMutexW(None, false, GATE).map_err(|e| e.to_string())?);
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Err("Verification already running".into());
+        }
+        guard
+    };
     let wmi = WmiWorker::spawn();
     let identity = wmi.read_system_identity()?;
+    if vcontrol_core::board::find(&identity.board_id).is_none() {
+        wmi.shutdown();
+        return Err("Unknown board. Run --probe first.".into());
+    }
     let store = FileVerifiedStore::default_path();
-    let mut prompt = ConsolePrompt;
 
     let res = run_verify_session(
         &wmi,
         &StdSleeper,
         &store,
-        &mut prompt,
+        prompt,
         &identity.board_id,
         &identity.bios_version,
         now_unix_ms(),
@@ -134,7 +250,12 @@ where
         bounds.from_bios, bounds.min_rpm, bounds.max_rpm
     ));
 
-    let mut verified = Vec::new();
+    let mut verified = store
+        .load()
+        .filter(|r| r.board_id == board_id && r.bios_version == bios_version && r.version == 1)
+        .map(|r| r.features)
+        .unwrap_or_default();
+    let mut changed = false;
 
     for &feature in Feature::ALL {
         match prompt.ask_yes_no_quit(&format!(
@@ -152,6 +273,8 @@ where
             PromptAnswer::Yes => {}
         }
 
+        changed = true;
+        verified.retain(|v| *v != feature);
         let passed = match feature {
             Feature::Thermal => verify_thermal(hw, sleeper, prompt),
             Feature::Fan => verify_fan(hw, sleeper, prompt, bounds),
@@ -178,7 +301,9 @@ where
         verified_unix_ms: timestamp_ms,
         features: verified,
     };
-    store.save(&record)?;
+    if changed {
+        store.save(&record)?;
+    }
     Ok(record)
 }
 
@@ -224,8 +349,12 @@ fn verify_thermal<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
         "Observed RPM -> during Max: {max_rpms:?}, after 3-step Auto restore: {after_rpms:?}"
     ));
 
-    let stalled_during = max_rpms.as_ref().is_some_and(|r| r.contains(&0));
-    let stalled_after = after_rpms.as_ref().is_some_and(|r| r.contains(&0));
+    let stalled_during = max_rpms
+        .as_ref()
+        .is_none_or(|r| r.len() != 2 || r.contains(&0));
+    let stalled_after = after_rpms
+        .as_ref()
+        .is_none_or(|r| r.len() != 2 || r.contains(&0));
     if stalled_during || stalled_after {
         prompt.info("RPM read-back detected a 0-RPM fan stall; refusing to verify Thermal.");
         return false;
@@ -240,59 +369,62 @@ fn verify_fan<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
     prompt: &mut P,
     bounds: crate::thermal::FanTableBounds,
 ) -> bool {
-    let baseline = hw.read_fan_rpm().unwrap_or_default();
-    let target = bounds.clamp_rpm([3500, 3500]);
-    prompt.info(&format!(
-        "Baseline fan RPM: {baseline:?}. Sending manual target {target:?} RPM via 0x2E..."
-    ));
-
-    let write_res = hw.set_fan_rpm(target);
-    let manual_rpms = if write_res.is_ok() {
+    let Ok(initial) = hw.read_fan_rpm() else {
+        return false;
+    };
+    if initial.len() != 2 || initial.contains(&0) || !bounds.from_bios {
+        prompt.info("Two active fans and valid BIOS limits are required.");
+        return false;
+    }
+    let low = 3500.max(initial[0]).max(initial[1]);
+    let high = low.saturating_add(1000);
+    let targets = [bounds.clamp_rpm([low, high]), bounds.clamp_rpm([high, low])];
+    if targets[0] != [low, high] || targets[1] != [high, low] {
+        prompt.info("Insufficient RPM headroom. Retry at idle.");
+        return false;
+    }
+    let mut ok = true;
+    for rpm in targets {
+        if !matches!(hw.read_cpu_temp_c(), Ok(Some(1..=79))) || hw.set_fan_rpm(rpm).is_err() {
+            ok = false;
+            break;
+        }
         sleeper.sleep(VERIFY_FAN_SETTLE);
-        hw.read_fan_rpm().ok()
-    } else {
-        None
-    };
-
-    // ALWAYS restore via 3-step Auto handback (never 0x2E {0,0}).
-    let restore_res = safe_restore_auto(hw, sleeper);
+        let actual = hw.read_fan_rpm().unwrap_or_default();
+        prompt.info(&format!("RPM target {rpm:?} / observed {actual:?}"));
+        if !tracks(rpm, &actual) {
+            ok = false;
+            break;
+        }
+    }
+    let restored = safe_restore_auto(hw, sleeper);
     sleeper.sleep(VERIFY_RESTORE_SETTLE);
-    let after_rpms = hw.read_fan_rpm().ok();
-
-    if let Err(e) = write_res {
-        prompt.info(&format!("0x2E write failed: {e}"));
-        return false;
-    }
-    if let Err(e) = restore_res {
-        prompt.info(&format!("WARNING: Auto restore returned error: {e}"));
-        return false;
-    }
-
-    prompt.info(&format!(
-        "Observed RPM -> during manual {target:?}: {manual_rpms:?}, after Auto restore: {after_rpms:?}"
-    ));
-
-    let Some(ref measured) = manual_rpms else {
-        prompt.info("Could not read back fan RPM via 0x2D; refusing to verify Fan.");
-        return false;
-    };
-    if measured.is_empty() || measured.contains(&0) {
-        prompt.info("RPM read-back was empty or showed 0-RPM stall; refusing to verify Fan.");
-        return false;
-    }
-    if after_rpms.as_ref().is_some_and(|r| r.contains(&0)) {
-        prompt.info("Fan stalled after Auto restore; refusing to verify Fan.");
-        return false;
-    }
-
-    prompt.ask_confirm(&format!(
-        "Did manual fan speed respond around {target:?} RPM and restore cleanly to Auto?"
-    ))
+    let after = hw.read_fan_rpm().unwrap_or_default();
+    prompt.info(&format!("Auto: {after:?} / {restored:?}"));
+    ok && restored.is_ok()
+        && after.len() == 2
+        && !after.contains(&0)
+        && prompt.ask_confirm("Both fans responded independently and returned to Auto?")
+}
+fn tracks(target: [u32; 2], actual: &[u32]) -> bool {
+    actual.len() == 2
+        && target
+            .iter()
+            .zip(actual)
+            .all(|(a, b)| a.abs_diff(*b) <= 350)
+}
+#[test]
+fn coupled_fans_do_not_pass() {
+    assert!(!tracks([3500, 4500], &[4000, 4000]));
+    assert!(!tracks([3500, 4500], &[3500]));
+    assert!(tracks([3500, 4500], &[3400, 4400]));
 }
 
 fn verify_gpu_power<H: ThermalHardware, P: VerifyPrompt>(hw: &H, prompt: &mut P) -> bool {
     let orig = hw.read_gpu_power().ok().flatten();
-    let (orig_level, peak) = orig.unwrap_or((GpuPower::Base, DEFAULT_GPU_PEAK_TEMP_C));
+    let Some((orig_level, peak)) = orig else {
+        return false;
+    };
     let test_level = match orig_level {
         GpuPower::Extra => GpuPower::Base,
         _ => GpuPower::Extra,
@@ -319,6 +451,9 @@ fn verify_gpu_power<H: ThermalHardware, P: VerifyPrompt>(hw: &H, prompt: &mut P)
     prompt.info(&format!(
         "GPU power read-back after test write: {readback:?} (restored to {orig_level:?})."
     ));
+    if readback.map(|p| p.0) != Some(test_level) {
+        return false;
+    }
     prompt.ask_confirm("Confirm GPU power control (0x22) succeeded and should be enabled?")
 }
 
@@ -328,6 +463,9 @@ fn verify_keyboard<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
     prompt: &mut P,
 ) -> bool {
     let orig = hw.read_keyboard().ok().flatten();
+    if orig.is_none() {
+        return false;
+    }
     let test_kb = Keyboard {
         on: true,
         zones: [[0xFF, 0xDD, 0x00]; 4],
@@ -395,7 +533,7 @@ mod tests {
     use super::*;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
-    use vcontrol_core::control::{FAN_COUNT, MuxMode};
+    use vcontrol_core::control::{MuxMode, FAN_COUNT};
     use vcontrol_core::protocol::ThermalMode;
 
     use crate::store::test_support::MemoryVerifiedStore;
@@ -421,6 +559,9 @@ mod tests {
             let calls = self.calls.lock().unwrap();
             if self.stall_on_manual && calls.last().is_some_and(|c| c.starts_with("0x2E:")) {
                 return Ok(vec![0, 3500]);
+            }
+            if let Some(s) = calls.last().and_then(|s| s.strip_prefix("0x2E:")) {
+                return Ok(s.split(',').map(|v| v.parse().unwrap()).collect());
             }
             Ok(vec![3400, 3500])
         }
@@ -465,7 +606,18 @@ mod tests {
         }
 
         fn read_gpu_power(&self) -> Result<Option<(GpuPower, u8)>, String> {
-            Ok(Some((GpuPower::Base, 87)))
+            let level = if self
+                .calls
+                .lock()
+                .unwrap()
+                .last()
+                .is_some_and(|s| s.starts_with("0x22:Extra"))
+            {
+                GpuPower::Extra
+            } else {
+                GpuPower::Base
+            };
+            Ok(Some((level, 87)))
         }
 
         fn set_gpu_power(&self, level: GpuPower, peak: u8) -> Result<(), String> {
@@ -555,7 +707,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(rec.features, vec![Feature::Thermal, Feature::Fan, Feature::Mux]);
+        assert_eq!(
+            rec.features,
+            vec![Feature::Thermal, Feature::Fan, Feature::Mux]
+        );
         assert_eq!(store.load(), Some(rec));
 
         let calls = hw.calls.lock().unwrap();
@@ -563,7 +718,10 @@ mod tests {
         assert!(calls.contains(&"0x22:Extra:87".to_string()));
         assert!(calls.contains(&"0x22:Base:87".to_string()));
         // Thermal and Fan both ended with 3-step Auto handback (0x27:false -> 0x1A:auto).
-        assert_eq!(calls.iter().filter(|c| c.as_str() == "0x1A:auto").count(), 2);
+        assert_eq!(
+            calls.iter().filter(|c| c.as_str() == "0x1A:auto").count(),
+            2
+        );
     }
 
     #[test]

@@ -23,9 +23,13 @@ pub enum FanSetting {
     #[default]
     Auto,
     Max,
-    Manual { rpm: [u32; FAN_COUNT] },
+    Manual {
+        rpm: [u32; FAN_COUNT],
+    },
     /// One curve per fan, driven by the hotter of CPU and GPU.
-    Curve { points: [Vec<CurvePoint>; FAN_COUNT] },
+    Curve {
+        points: [Vec<CurvePoint>; FAN_COUNT],
+    },
 }
 
 impl FanSetting {
@@ -35,14 +39,20 @@ impl FanSetting {
         match self {
             FanSetting::Auto | FanSetting::Max => Ok(()),
             FanSetting::Manual { rpm } if rpm.iter().all(|r| rpm_ok(*r)) => Ok(()),
-            FanSetting::Manual { .. } => Err(format!("RPM must be {MIN_MANUAL_RPM}..={MAX_MANUAL_RPM}")),
+            FanSetting::Manual { .. } => {
+                Err(format!("RPM must be {MIN_MANUAL_RPM}..={MAX_MANUAL_RPM}"))
+            }
             FanSetting::Curve { points } => {
                 for curve in points {
                     let ok = (2..=10).contains(&curve.len())
                         && curve.iter().all(|p| p.temp_c <= 100 && rpm_ok(p.rpm))
-                        && curve.windows(2).all(|w| w[0].temp_c < w[1].temp_c && w[0].rpm <= w[1].rpm);
+                        && curve
+                            .windows(2)
+                            .all(|w| w[0].temp_c < w[1].temp_c && w[0].rpm <= w[1].rpm);
                     if !ok {
-                        return Err("curve needs 2-10 points, rising temperature, non-falling RPM".into());
+                        return Err(
+                            "curve needs 2-10 points, rising temperature, non-falling RPM".into(),
+                        );
                     }
                 }
                 Ok(())
@@ -111,6 +121,34 @@ impl Feature {
     }
 }
 
+/// Linearly interpolates a single fan curve at `temp_c`.
+pub fn evaluate_single_curve(points: &[CurvePoint], temp_c: u32) -> u32 {
+    if points.is_empty() {
+        return MAX_MANUAL_RPM;
+    }
+    if temp_c <= points[0].temp_c {
+        return points[0].rpm;
+    }
+    let last = &points[points.len() - 1];
+    if temp_c >= last.temp_c {
+        return last.rpm;
+    }
+    for w in points.windows(2) {
+        let p0 = w[0];
+        let p1 = w[1];
+        if temp_c >= p0.temp_c && temp_c <= p1.temp_c {
+            let dt = p1.temp_c.saturating_sub(p0.temp_c);
+            if dt == 0 {
+                return p1.rpm;
+            }
+            let dr = p1.rpm.saturating_sub(p0.rpm);
+            let frac_num = u64::from(temp_c - p0.temp_c) * u64::from(dr);
+            return p0.rpm + (frac_num / u64::from(dt)) as u32;
+        }
+    }
+    last.rpm
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +159,11 @@ mod tests {
         assert!(FanSetting::Manual { rpm: [2500, 4000] }.validate().is_ok());
         let p = |temp_c, rpm| CurvePoint { temp_c, rpm };
         let falling = vec![p(50, 4000), p(80, 3000)];
-        assert!(FanSetting::Curve { points: [falling.clone(), falling] }.validate().is_err());
+        assert!(FanSetting::Curve {
+            points: [falling.clone(), falling]
+        }
+        .validate()
+        .is_err());
     }
 }
+
