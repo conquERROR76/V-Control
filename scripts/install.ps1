@@ -11,5 +11,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Service install failed.' }
 Copy-Item "$PSScriptRoot\vcontrol-ui.exe", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\kaldir.cmd" $target -Force
 $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\V-Control.lnk")
 $lnk.TargetPath = "$target\vcontrol-ui.exe"
+$lnk.WorkingDirectory = $target
+$lnk.IconLocation = "$target\vcontrol-ui.exe,0"
+$lnk.Description = "V-Control — HP Victus & OMEN"
 $lnk.Save()
 Write-Host 'V-Control kuruldu. Baslat menusunden acabilirsin.'

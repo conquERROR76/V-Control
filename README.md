@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.2" width="100%" />
+  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.3" width="100%" />
 </p>
 
 # V-Control.
@@ -8,7 +8,7 @@
 *Driverless, 5-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
 
 <p>
-  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.2"><img src="https://img.shields.io/badge/Release-v0.0.2-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.2" /></a>
+  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.3"><img src="https://img.shields.io/badge/Release-v0.0.3-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.3" /></a>
   <img src="https://img.shields.io/badge/Theme-bykyo_Brand-FFDD00?style=for-the-badge&labelColor=18181D" alt="bykyo Brand Theme" />
   <img src="https://img.shields.io/badge/Language-TR_|_EN_|_DE_|_RU_|_AR-F5F5F7?style=for-the-badge&labelColor=18181D" alt="Language TR EN DE RU AR" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5F5F7?style=for-the-badge&labelColor=0D0D0F" alt="License MIT" /></a>
@@ -32,15 +32,15 @@
 
 ## Hızlı başlangıç
 
-1. [v0.0.2 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.2) sayfasından **V-Control-v0.0.2-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.2-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
+1. [v0.0.3 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.3) sayfasından **V-Control-v0.0.3-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.3-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
 2. **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları için** doğrudan `vcontrol-ui.exe` dosyasını aç. Bu araçlar yönetici izni veya kurulu V-Control servisi istemez.
 3. **Donanım kontrolü ve HP servis yönetimi (UnbloatHP) için** `kur.cmd` dosyasını çalıştırıp yönetici iznini onayla. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
 
 ## Lab — Teşhis, güç ve kişiselleştirme
 
-**v0.0.2** ile eklenen **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
+**v0.0.3** sürümüyle birlikte **37B-3 (Kalkan)** resmi logosu uygulama ikonu, kısayol, pencere/tepsi, üst başlık ve servis raporuna entegre edildi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
 
-![V-Control v0.0.2 Lab sekmesi](docs/images/lab-v002.png)
+![V-Control v0.0.3 Lab sekmesi](docs/images/lab-v003.png)
 
 | Kategori | Özellikler |
 |---|---|
@@ -52,14 +52,14 @@
 
 **Chrome testi** yerel bir sayfada 10 dakika boyunca sabit görüntü, kaydırma ve grafik çizimi arasında geçiş yapar. **Gerçek kullanım** 30 dakika boyunca kapak, ekran gücü ve uyku olaylarını izler. **Ctrl + Alt + F8** ekran ve klavye ışığının birlikte kesildiği anı zaman damgasıyla işaretler; **Lab → Hall analizi ve servis raporu** bu verileri Windows Olay Günlüğü (`Display 4101`, `Kernel-Power 41/42/107/506/507`, `EventLog 6008`, `Kernel-Processor-Power 37`) ile eşleştirir. [Hall rehberi](docs/HALL.md).
 
-![V-Control v0.0.2 Hall ekranı](docs/images/hall-v002.png)
+![V-Control v0.0.3 Hall ekranı](docs/images/hall-v003.png)
 
 ## Fanlar ve profiller
 
 İki fan için bağımsız manuel RPM ve sıcaklık eğrileri, tek veya çift canlı RPM tepsi simgesi, pil ve adaptör profilleri. GPU gücü, MUX ve klavye aydınlatması modele bağlıdır. Profil seçimleri yalnızca servis donanıma başarıyla uyguladıktan sonra aktif olarak işaretlenir.
 
-![V-Control v0.0.2 Fan eğrileri](docs/images/fans-v002.png)
-![V-Control v0.0.2 Güç profilleri](docs/images/profiles-v002.png)
+![V-Control v0.0.3 Fan eğrileri](docs/images/fans-v003.png)
+![V-Control v0.0.3 Güç profilleri](docs/images/profiles-v003.png)
 
 **Donanım sınırı** · `8BD4` üzerinde yazma özellikleri kullanıcı tarafından doğrulanana kadar kilitli kalır. Doğrulama sırasında her özellik tek tek denenir, hemen geri alınır ve BIOS güncellendiğinde yeniden doğrulama istenir. Fan veya performans modu için kullandığın HP yazılımlarını destek doğrulanana kadar koru ([HP yazılım rehberi](docs/HP-BLOATWARE.md)).
 

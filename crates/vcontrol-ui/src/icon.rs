@@ -8,8 +8,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO};
 
-/// Creates a crisp RGBA icon with a dark `#0D0D0F` rounded square background,
-/// subtle `#282832` border, and bold `#FFDD00` geometric "V" glyph.
+/// Creates a crisp RGBA icon of the official V-Control 37B-3 rotor-shield logo.
 pub fn create_app_icon(size: i32) -> Option<HICON> {
     let w = size.max(16);
     let h = size.max(16);
@@ -331,97 +330,117 @@ const DIGITS_5X7: [[u8; 7]; 10] = [
     ],
 ];
 
-/// Renders the smooth antialiased bykyo "V" logo into a BGRA buffer.
+const LOGO_SRC_SIZE: usize = 64;
+const LOGO_SRC_BGRA: &[u8] = include_bytes!("../assets/logo-64.bgra");
+
+#[inline]
+fn sample_logo_premul(x: usize, y: usize) -> (f32, f32, f32, f32) {
+    let idx = (y * LOGO_SRC_SIZE + x) * 4;
+    let b = LOGO_SRC_BGRA[idx] as f32 / 255.0;
+    let g = LOGO_SRC_BGRA[idx + 1] as f32 / 255.0;
+    let r = LOGO_SRC_BGRA[idx + 2] as f32 / 255.0;
+    let a = LOGO_SRC_BGRA[idx + 3] as f32 / 255.0;
+    (r * a, g * a, b * a, a)
+}
+
+/// Renders the antialiased official V-Control 37B-3 logo into a straight-alpha BGRA buffer.
 pub fn render_v_icon_bgra(w: i32, h: i32) -> Vec<u32> {
-    let mut pixels = vec![0u32; (w * h) as usize];
-    let wf = w as f32;
-    let hf = h as f32;
-    let radius = wf * 0.22;
+    let dw = w.max(1) as usize;
+    let dh = h.max(1) as usize;
+    let mut pixels = vec![0u32; dw * dh];
 
-    for y in 0..h {
-        for x in 0..w {
-            let mut r_acc = 0.0f32;
-            let mut g_acc = 0.0f32;
-            let mut b_acc = 0.0f32;
-            let mut a_acc = 0.0f32;
+    if dw == LOGO_SRC_SIZE && dh == LOGO_SRC_SIZE {
+        let (chunks, _) = LOGO_SRC_BGRA.as_chunks::<4>();
+        for (dst, &chunk) in pixels.iter_mut().zip(chunks) {
+            *dst = u32::from_le_bytes(chunk);
+        }
+        return pixels;
+    }
 
-            for sy in 0..2 {
-                for sx in 0..2 {
-                    let px = x as f32 + (sx as f32 + 0.5) * 0.5;
-                    let py = y as f32 + (sy as f32 + 0.5) * 0.5;
-                    let (r, g, b, a) = sample_v_icon(px, py, wf, hf, radius);
-                    r_acc += r * a;
-                    g_acc += g * a;
-                    b_acc += b * a;
-                    a_acc += a;
+    let sx_scale = LOGO_SRC_SIZE as f32 / dw as f32;
+    let sy_scale = LOGO_SRC_SIZE as f32 / dh as f32;
+
+    for y in 0..dh {
+        let y0 = y as f32 * sy_scale;
+        let y1 = (y + 1) as f32 * sy_scale;
+        for x in 0..dw {
+            let x0 = x as f32 * sx_scale;
+            let x1 = (x + 1) as f32 * sx_scale;
+
+            let (r_p, g_p, b_p, a) = if sx_scale >= 1.0 && sy_scale >= 1.0 {
+                // Area-box downsampling in premultiplied alpha space for crisp small icons.
+                let ix0 = (x0.floor() as usize).min(LOGO_SRC_SIZE - 1);
+                let ix1 = ((x1.ceil() as usize).max(ix0 + 1)).min(LOGO_SRC_SIZE);
+                let iy0 = (y0.floor() as usize).min(LOGO_SRC_SIZE - 1);
+                let iy1 = ((y1.ceil() as usize).max(iy0 + 1)).min(LOGO_SRC_SIZE);
+                let mut rp = 0.0f32;
+                let mut gp = 0.0f32;
+                let mut bp = 0.0f32;
+                let mut aa = 0.0f32;
+                let mut w_sum = 0.0f32;
+                for sy in iy0..iy1 {
+                    let wy = ((sy + 1) as f32).min(y1) - (sy as f32).max(y0);
+                    for sx in ix0..ix1 {
+                        let wx = ((sx + 1) as f32).min(x1) - (sx as f32).max(x0);
+                        let wt = (wx * wy).max(0.0);
+                        let (sr, sg, sb, sa) = sample_logo_premul(sx, sy);
+                        rp += sr * wt;
+                        gp += sg * wt;
+                        bp += sb * wt;
+                        aa += sa * wt;
+                        w_sum += wt;
+                    }
                 }
-            }
-
-            let a = (a_acc * 0.25).clamp(0.0, 1.0);
-            let (r, g, b) = if a > 0.001 {
+                if w_sum > 0.0 {
+                    (rp / w_sum, gp / w_sum, bp / w_sum, aa / w_sum)
+                } else {
+                    (0.0, 0.0, 0.0, 0.0)
+                }
+            } else {
+                // Bilinear upsampling in premultiplied alpha space.
+                let fx = ((x as f32 + 0.5) * sx_scale - 0.5).clamp(0.0, (LOGO_SRC_SIZE - 1) as f32);
+                let fy = ((y as f32 + 0.5) * sy_scale - 0.5).clamp(0.0, (LOGO_SRC_SIZE - 1) as f32);
+                let ix0 = fx.floor() as usize;
+                let iy0 = fy.floor() as usize;
+                let ix1 = (ix0 + 1).min(LOGO_SRC_SIZE - 1);
+                let iy1 = (iy0 + 1).min(LOGO_SRC_SIZE - 1);
+                let tx = fx - ix0 as f32;
+                let ty = fy - iy0 as f32;
+                let c00 = sample_logo_premul(ix0, iy0);
+                let c10 = sample_logo_premul(ix1, iy0);
+                let c01 = sample_logo_premul(ix0, iy1);
+                let c11 = sample_logo_premul(ix1, iy1);
+                let w00 = (1.0 - tx) * (1.0 - ty);
+                let w10 = tx * (1.0 - ty);
+                let w01 = (1.0 - tx) * ty;
+                let w11 = tx * ty;
                 (
-                    (r_acc / a_acc).clamp(0.0, 1.0),
-                    (g_acc / a_acc).clamp(0.0, 1.0),
-                    (b_acc / a_acc).clamp(0.0, 1.0),
+                    c00.0 * w00 + c10.0 * w10 + c01.0 * w01 + c11.0 * w11,
+                    c00.1 * w00 + c10.1 * w10 + c01.1 * w01 + c11.1 * w11,
+                    c00.2 * w00 + c10.2 * w10 + c01.2 * w01 + c11.2 * w11,
+                    c00.3 * w00 + c10.3 * w10 + c01.3 * w01 + c11.3 * w11,
+                )
+            };
+
+            let alpha = a.clamp(0.0, 1.0);
+            let (r, g, b) = if alpha > 0.001 {
+                (
+                    (r_p / alpha).clamp(0.0, 1.0),
+                    (g_p / alpha).clamp(0.0, 1.0),
+                    (b_p / alpha).clamp(0.0, 1.0),
                 )
             } else {
                 (0.0, 0.0, 0.0)
             };
 
-            let ab = (a * 255.0).round() as u32;
+            let ab = (alpha * 255.0).round() as u32;
             let rb = (r * 255.0).round() as u32;
             let gb = (g * 255.0).round() as u32;
             let bb = (b * 255.0).round() as u32;
-            pixels[(y * w + x) as usize] = (ab << 24) | (rb << 16) | (gb << 8) | bb;
+            pixels[y * dw + x] = (ab << 24) | (rb << 16) | (gb << 8) | bb;
         }
     }
     pixels
-}
-
-fn sample_v_icon(px: f32, py: f32, w: f32, h: f32, radius: f32) -> (f32, f32, f32, f32) {
-    let cx = w * 0.5;
-    let cy = h * 0.5;
-    let hx = w * 0.5 - 0.8;
-    let hy = h * 0.5 - 0.8;
-
-    let qx = (px - cx).abs() - (hx - radius);
-    let qy = (py - cy).abs() - (hy - radius);
-    let dist = (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - radius;
-
-    if dist > 0.0 {
-        return (0.0, 0.0, 0.0, 0.0);
-    }
-
-    let u = px / w;
-    let v = py / h;
-
-    let stroke = 0.095;
-    let d_left = dist_to_segment(u, v, 0.24, 0.24, 0.50, 0.77);
-    let d_right = dist_to_segment(u, v, 0.76, 0.24, 0.50, 0.77);
-
-    if d_left.min(d_right) <= stroke {
-        return (1.0, 0.867, 0.0, 1.0); // #FFDD00
-    }
-    if dist > -1.35 {
-        return (0.20, 0.20, 0.25, 1.0);
-    }
-    (0.051, 0.051, 0.059, 1.0)
-}
-
-fn dist_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let abx = bx - ax;
-    let aby = by - ay;
-    let apx = px - ax;
-    let apy = py - ay;
-    let ab_len2 = abx * abx + aby * aby;
-    let t = if ab_len2 > 0.0 {
-        ((apx * abx + apy * aby) / ab_len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let dx = px - (ax + t * abx);
-    let dy = py - (ay + t * aby);
-    dx.hypot(dy)
 }
 
 #[cfg(test)]
@@ -443,5 +462,12 @@ mod tests {
         let temp = render_temp_icon_bgra(32, 32, Some(64), false);
         assert_eq!(temp.len(), 1024);
         assert!(temp.contains(&COL_SUCCESS));
+
+        let app32 = render_v_icon_bgra(32, 32);
+        assert_eq!(app32.len(), 1024);
+        assert_eq!(app32[0] >> 24, 0); // transparent corner
+        let center = app32[16 * 32 + 16];
+        assert!((center >> 24) > 200); // opaque yellow V center
+        assert!(((center >> 16) & 0xFF) > 200 && ((center >> 8) & 0xFF) > 180);
     }
 }

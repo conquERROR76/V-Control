@@ -84,7 +84,7 @@ body{{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI",
 .wrap{{max-width:1080px;margin:0 auto}}
 header{{background:var(--card);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:14px;padding:22px 26px;margin-bottom:18px}}
 .top-row{{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}}
-.brand{{font-size:22px;font-weight:800;letter-spacing:-.02em}}
+.brand{{display:inline-flex;align-items:center;gap:10px;font-size:22px;font-weight:800;letter-spacing:-.02em}}
 .brand span{{color:var(--accent)}}
 .badges{{display:flex;flex-wrap:wrap;gap:8px}}
 .badge{{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.03em;border:1px solid var(--border);background:var(--surf);color:var(--text)}}
@@ -150,7 +150,7 @@ footer{{margin-top:20px;padding:16px 20px;background:var(--card);border:1px soli
 <div class="wrap">
 <header>
   <div class="top-row">
-    <div class="brand">V-Control<span>.</span></div>
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true"><path fill="none" stroke='#F5F6FA' stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M61.27 4.78A46.6 46.6 0 0 1 94.79 62.84"/><path fill="none" stroke='#F5F6FA' stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M83.52 82.37A46.6 46.6 0 0 1 16.48 82.37"/><path fill="none" stroke='#F5F6FA' stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M5.21 62.84A46.6 46.6 0 0 1 38.73 4.78"/><g transform="translate(9 9) scale(0.82)"><g transform="rotate(-9 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g><g transform="rotate(51 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g><g transform="rotate(111 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g><g transform="rotate(171 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g><g transform="rotate(231 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g><g transform="rotate(291 50 50)"><path fill='#F5F6FA' d="M40 25Q37 9 51 4Q68 4 81 17Q59 13 56 25Z"/></g></g><g transform="translate(32 34) scale(0.36)"><path fill='#FFDD00' d="M0 25H33L50 42L67 25H100L50 75Z"/></g></svg>V-Control<span>.</span></div>
     <div class="badges">
       <span class="badge badge-accent">{svc_badge}</span>
       <span class="badge badge-ok">{anon_badge}</span>

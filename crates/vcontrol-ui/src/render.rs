@@ -991,20 +991,10 @@ fn draw_header(
     c.fill_rect(h, theme::BG);
     c.draw_hline(0.0, h.w, h.bottom() - 1.0, theme::BORDER);
 
-    let badge = Rect::new(20.0, (h.h - 26.0) * 0.5, 26.0, 26.0);
-    c.fill_rounded(badge, 6.0, theme::ACCENT);
-    c.draw_segment(
-        (badge.x + badge.w * 0.25, badge.y + badge.h * 0.26),
-        (badge.x + badge.w * 0.50, badge.y + badge.h * 0.76),
-        2.8,
-        theme::ACCENT_TEXT,
-    );
-    c.draw_segment(
-        (badge.x + badge.w * 0.50, badge.y + badge.h * 0.76),
-        (badge.x + badge.w * 0.75, badge.y + badge.h * 0.26),
-        2.8,
-        theme::ACCENT_TEXT,
-    );
+    let badge = Rect::new(18.0, (h.h - 32.0) * 0.5, 32.0, 32.0);
+    let logo_px = (badge.w * c.scale).round().max(16.0) as i32;
+    let logo_buf = icon::render_v_icon_bgra(logo_px, logo_px);
+    c.blit_bgra(badge, &logo_buf, logo_px as usize, logo_px as usize);
 
     let title_x = badge.right() + 10.0;
     let word_w = c.measure_text_dip("V-Control", fonts.brand);
