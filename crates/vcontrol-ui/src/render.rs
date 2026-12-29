@@ -693,22 +693,27 @@ impl Renderer {
                     draw_button(&mut c, fonts, folder, hovered);
                     let h = &state.hall;
                     let lid = match h.open {
-                        Some(true) => {
-                            state
-                                .lang()
-                                .pick(["Açık", "Open", "Offen", "Открыта", "مفتوح"])
-                        }
-                        Some(false) => {
-                            state
-                                .lang()
-                                .pick(["Kapalı", "Closed", "Zu", "Закрыта", "مغلق"])
-                        }
+                        Some(true) => state.lang().pick([
+                            "Açık", "Open", "Offen", "Открыта", "مفتوح", "Odprt", "Abierta",
+                            "打开", "Aberta", "Aberta", "Ouvert", "खुला",
+                        ]),
+                        Some(false) => state.lang().pick([
+                            "Kapalı", "Closed", "Zu", "Закрыта", "مغلق", "Zaprt", "Cerrada",
+                            "关闭", "Fechada", "Fechada", "Fermé", "बंद",
+                        ]),
                         None if !h.registered() => state.lang().pick([
                             "Desteklenmiyor",
                             "Unavailable",
                             "Nicht verfügbar",
                             "Недоступно",
                             "غير متاح",
+                            "Ni na voljo",
+                            "No disponible",
+                            "不可用",
+                            "Indisponível",
+                            "Indisponível",
+                            "Indisponible",
+                            "उपलब्ध नहीं",
                         ]),
                         None => state.lang().pick([
                             "Bildirim yok",
@@ -716,6 +721,13 @@ impl Renderer {
                             "Kein Signal",
                             "Нет сигнала",
                             "لا إشارة",
+                            "Ni signala",
+                            "Sin señal",
+                            "无信号",
+                            "Sem sinal",
+                            "Sem sinal",
+                            "Aucun signal",
+                            "कोई सिग्नल नहीं",
                         ]),
                     };
                     for (i, (card, btn)) in cards.iter().enumerate() {
@@ -729,6 +741,13 @@ impl Renderer {
                                     "Hall · Alltag",
                                     "Холл · Наблюдение",
                                     "هول · الاستخدام الفعلي",
+                                    "Hall · Dejanska uporaba",
+                                    "Hall · Uso real",
+                                    "霍尔 · 日常监测",
+                                    "Hall · Uso real",
+                                    "Hall · Uso real",
+                                    "Hall · Usage réel",
+                                    "हॉल · वास्तविक उपयोग",
                                 ])
                             } else {
                                 state.lang().pick([
@@ -737,23 +756,81 @@ impl Renderer {
                                     "Hall · Lastwechsel",
                                     "Холл · Смена нагрузки",
                                     "هول · حمل متغير",
+                                    "Hall · Spremenljiva obremenitev",
+                                    "Hall · Carga variable",
+                                    "霍尔 · 变化负载",
+                                    "Hall · Carga variável",
+                                    "Hall · Carga variável",
+                                    "Hall · Charge variable",
+                                    "हॉल · परिवर्तनीय लोड",
                                 ])
                             };
                             let hint = if i == 0 {
-                                state.lang().pick(["Kapağı açık tut. 30 dk izle veya Chrome’da 10 dk çizim ve kaydırma testi aç.", "Keep the lid open. Monitor for 30 min or start the 10 min Chrome rendering test.", "Deckel offen lassen. 30 Min. beobachten oder 10 Min. in Chrome testen.", "Оставьте крышку открытой. Наблюдайте 30 мин или запустите тест Chrome на 10 мин.", "أبقِ الغطاء مفتوحًا. راقب لمدة 30 دقيقة أو اختبر Chrome لمدة 10 دقائق."])
+                                state.lang().pick([
+                                    "Kapağı açık tut. 30 dk izle veya Chrome’da 10 dk çizim ve kaydırma testi aç.",
+                                    "Keep the lid open. Monitor for 30 min or start the 10 min Chrome rendering test.",
+                                    "Deckel offen lassen. 30 Min. beobachten oder 10 Min. in Chrome testen.",
+                                    "Оставьте крышку открытой. Наблюдайте 30 мин или запустите тест Chrome на 10 мин.",
+                                    "أبقِ الغطاء مفتوحًا. راقب لمدة 30 دقيقة أو اختبر Chrome لمدة 10 دقائق.",
+                                    "Pokrov naj bo odprt. Spremljajte 30 min ali zaženite 10-min test v Chromu.",
+                                    "Mantén la tapa abierta. Supervisa 30 min o inicia la prueba de Chrome de 10 min.",
+                                    "保持屏幕打开，监测 30 分钟或启动 10 分钟 Chrome 渲染测试。",
+                                    "Mantenha a tampa aberta. Monitorize 30 min ou inicie o teste Chrome de 10 min.",
+                                    "Mantenha a tampa aberta. Monitore por 30 min ou inicie o teste Chrome de 10 min.",
+                                    "Gardez le capot ouvert. Surveillez 30 min ou lancez le test Chrome de 10 min.",
+                                    "लिड खुला रखें। 30 मिनट निगरानी करें या 10 मिनट का Chrome परीक्षण चलाएँ।",
+                                ])
                             } else {
-                                state.lang().pick(["10 dakika · Dinlenme ve 1–4 iş parçacığı dönüşümlü çalışır. Tepside devam eder.", "10 minutes · Alternates between rest and 1–4 CPU threads. Continues in the tray.", "10 Min. · Wechsel zwischen Ruhe und 1–4 Threads. Läuft im Infobereich weiter.", "10 мин · Чередование покоя и 1–4 потоков. Работает и в трее.", "10 دقائق · تناوب بين الراحة و1–4 مسارات تنفيذ. يستمر في الخلفية."])
+                                state.lang().pick([
+                                    "10 dakika · Dinlenme ve 1–4 iş parçacığı dönüşümlü çalışır. Tepside devam eder.",
+                                    "10 minutes · Alternates between rest and 1–4 CPU threads. Continues in the tray.",
+                                    "10 Min. · Wechsel zwischen Ruhe und 1–4 Threads. Läuft im Infobereich weiter.",
+                                    "10 мин · Чередование покоя и 1–4 потоков. Работает и в трее.",
+                                    "10 دقائق · تناوب بين الراحة و1–4 مسارات تنفيذ. يستمر في الخلفية.",
+                                    "10 minut · Izmenjuje mirovanje in 1–4 niti CPU. Nadaljuje se v vrstici.",
+                                    "10 minutos · Alterna reposo y 1–4 hilos de CPU. Continúa en la bandeja.",
+                                    "10 分钟 · 在空闲与 1–4 线程间交替，可在托盘继续运行。",
+                                    "10 minutos · Alterna repouso e 1–4 threads CPU. Continua na bandeja.",
+                                    "10 minutos · Alterna repouso e 1–4 threads de CPU. Continua na bandeja.",
+                                    "10 minutes · Alterne repos et 1–4 threads CPU. Continue dans la barre.",
+                                    "10 मिनट · आराम और 1–4 CPU थ्रेड के बीच बदलता है। ट्रे में जारी रहता है।",
+                                ])
                             };
-                            let line=format!("{}  {}    /    {}  {}    /    {}  {}    /    {}  {}    /    \u{200e}±5 s  {}",state.lang().pick(["Kapak", "Lid", "Deckel", "Крышка", "الغطاء"]),lid,state.lang().pick(["Kapanma", "Closures", "Schließungen", "Закрытия", "الإغلاق"]),r.closures,state.lang().pick(["Ekran kapalı", "Display off", "Bildschirm aus", "Экран выкл.", "انطفاء الشاشة"]),r.blackouts,state.lang().pick(["Uyku", "Sleep", "Ruhezustand", "Сон", "السكون"]),r.sleeps,r.paired);
+                            let line = format!(
+                                "{}  {}    /    {}  {}    /    {}  {}    /    {}  {}    /    \u{200e}±5 s  {}",
+                                state.lang().pick([
+                                    "Kapak", "Lid", "Deckel", "Крышка", "الغطاء", "Pokrov",
+                                    "Tapa", "屏幕盖", "Tampa", "Tampa", "Capot", "लिड",
+                                ]),
+                                lid,
+                                state.lang().pick([
+                                    "Kapanma", "Closures", "Schließungen", "Закрытия", "الإغلاق",
+                                    "Zaprtja", "Cierres", "合盖次数", "Fechos", "Fechamentos",
+                                    "Fermetures", "बंद होने",
+                                ]),
+                                r.closures,
+                                state.lang().pick([
+                                    "Ekran kapalı", "Display off", "Bildschirm aus", "Экран выкл.",
+                                    "انطفاء الشاشة", "Zaslon izkl.", "Pantalla apag.", "黑屏",
+                                    "Ecrã desl.", "Tela desl.", "Écran éteint", "स्क्रीन बंद",
+                                ]),
+                                r.blackouts,
+                                state.lang().pick([
+                                    "Uyku", "Sleep", "Ruhezustand", "Сон", "السكون", "Spanje",
+                                    "Suspensión", "睡眠", "Suspensão", "Suspensão", "Veille",
+                                    "स्लीप",
+                                ]),
+                                r.sleeps,
+                                r.paired
+                            );
                             let mut note = if let Some(t) = r.last_close {
                                 format!(
                                     "{}  {} s  ·  {}",
                                     state.lang().pick([
-                                        "Son kapanma",
-                                        "Last closure",
-                                        "Zuletzt zu",
-                                        "Последнее закрытие",
-                                        "آخر إغلاق"
+                                        "Son kapanma", "Last closure", "Zuletzt zu",
+                                        "Последнее закрытие", "آخر إغلاق", "Zadnje zaprtje",
+                                        "Último cierre", "最近合盖", "Último fecho",
+                                        "Último fechamento", "Dernière fermeture", "अंतिम बंद",
                                     ]),
                                     t,
                                     state.lang().pick([
@@ -761,11 +838,31 @@ impl Renderer {
                                         "Investigate if the lid was open.",
                                         "Bei offenem Deckel prüfen.",
                                         "Проверьте, была ли крышка открыта.",
-                                        "تحقق إذا كان الغطاء مفتوحًا."
+                                        "تحقق إذا كان الغطاء مفتوحًا.",
+                                        "Preverite, če je bil pokrov odprt.",
+                                        "Investiga si la tapa estaba abierta.",
+                                        "若屏幕盖当时打开，请排查此事件。",
+                                        "Investigue se a tampa estava aberta.",
+                                        "Investigue se a tampa estava aberta.",
+                                        "Vérifiez si le capot était ouvert.",
+                                        "यदि लिड खुला था तो इसकी जाँच करें।",
                                     ])
                                 )
                             } else if h.open.is_none() {
-                                state.lang().pick(["Kapak sinyali yok. Ekran ve uyku olayları tek başına arıza kanıtı değildir.", "No lid signal. Display or sleep events alone cannot establish a fault.", "Kein Deckelsignal. Display oder Schlafmodus allein belegen keinen Defekt.", "Нет сигнала крышки. Сон или выключение экрана не доказывают поломку.", "لا إشارة للغطاء. انطفاء الشاشة أو السكون وحده لا يثبت العطل."]).into()
+                                state.lang().pick([
+                                    "Kapak sinyali yok. Ekran ve uyku olayları tek başına arıza kanıtı değildir.",
+                                    "No lid signal. Display or sleep events alone cannot establish a fault.",
+                                    "Kein Deckelsignal. Display oder Schlafmodus allein belegen keinen Defekt.",
+                                    "Нет сигнала крышки. Сон или выключение экрана не доказывают поломку.",
+                                    "لا إشارة للغطاء. انطفاء الشاشة أو السكون وحده لا يثبت العطل.",
+                                    "Ni signala pokrova. Dogodki zaslona ali spanja sami ne dokazujejo okvare.",
+                                    "Sin señal de tapa. Los eventos de pantalla o suspensión por sí solos no prueban fallo.",
+                                    "无合盖信号。仅凭黑屏或睡眠事件无法证明硬件故障。",
+                                    "Sem sinal da tampa. Eventos de ecrã ou suspensão por si só não provam avaria.",
+                                    "Sem sinal da tampa. Eventos de tela ou suspensão por si só não provam defeito.",
+                                    "Aucun signal de capot. L’écran ou la veille seuls ne prouvent pas une panne.",
+                                    "कोई लिड सिग्नल नहीं। केवल स्क्रीन या स्लीप इवेंट से खराबी सिद्ध नहीं होती।",
+                                ]).into()
                             } else if r.result == "done" {
                                 state
                                     .lang()
@@ -775,30 +872,46 @@ impl Renderer {
                                         "Kein Schließen erkannt. Sporadische Fehler sind möglich.",
                                         "Закрытий нет. Возможен периодический сбой.",
                                         "لم يُرصد إغلاق. قد يوجد عطل متقطع.",
+                                        "Zaprtja niso bila zaznana. Občasne napake so še možne.",
+                                        "No se observaron cierres. Aún son posibles fallos intermitentes.",
+                                        "未观察到合盖事件，仍可能存在偶发故障。",
+                                        "Nenhum fecho observado. Falhas intermitentes continuam possíveis.",
+                                        "Nenhum fechamento observado. Falhas intermitentes ainda são possíveis.",
+                                        "Aucune fermeture observée. Des pannes intermittentes restent possibles.",
+                                        "कोई बंद घटना नहीं दिखी। रुक-रुक कर आने वाली खराबी संभव है।",
                                     ])
                                     .into()
                             } else if i == 1 && h.active == Some(crate::hall::Mode::Cycle) {
                                 format!(
                                     "{}  {}    /    {}  {}",
                                     state.lang().pick([
-                                        "İş parçacığı",
-                                        "Threads",
-                                        "Threads",
-                                        "Потоки",
-                                        "المسارات"
+                                        "İş parçacığı", "Threads", "Threads", "Потоки",
+                                        "المسارات", "Niti", "Hilos", "线程", "Threads",
+                                        "Threads", "Threads", "थ्रेड",
                                     ]),
                                     r.workers,
                                     state.lang().pick([
-                                        "Örnek",
-                                        "Samples",
-                                        "Messwerte",
-                                        "Замеры",
-                                        "العينات"
+                                        "Örnek", "Samples", "Messwerte", "Замеры", "العينات",
+                                        "Vzorci", "Muestras", "样本", "Amostras", "Amostras",
+                                        "Échantillons", "नमूने",
                                     ]),
                                     r.samples
                                 )
                             } else {
-                                state.lang().pick(["±5 s, kapanmaya yakın ekran kapanması veya uyku olaylarını sayar.", "±5 s counts closures near a display-off or sleep event.", "±5 s zählt Schließungen nahe Bildschirmabschaltung oder Standby.", "±5 с — закрытия вблизи отключения экрана или сна.", "يعدّ ±5 ث مرات الإغلاق القريبة من انطفاء الشاشة أو السكون."]).into()
+                                state.lang().pick([
+                                    "±5 s, kapanmaya yakın ekran kapanması veya uyku olaylarını sayar.",
+                                    "±5 s counts closures near a display-off or sleep event.",
+                                    "±5 s zählt Schließungen nahe Bildschirmabschaltung oder Standby.",
+                                    "±5 с — закрытия вблизи отключения экрана или сна.",
+                                    "يعدّ ±5 ث مرات الإغلاق القريبة من انطفاء الشاشة أو السكون.",
+                                    "±5 s šteje zaprtja blizu izklopa zaslona ali spanja.",
+                                    "±5 s cuenta cierres cercanos a apagados de pantalla o suspensión.",
+                                    "±5 秒统计靠近黑屏或睡眠事件的合盖次数。",
+                                    "±5 s conta fechos próximos de desligar o ecrã ou suspensão.",
+                                    "±5 s conta fechamentos próximos de tela apagada ou suspensão.",
+                                    "±5 s compte les fermetures proches d’une extinction d’écran ou veille.",
+                                    "±5 सेकंड स्क्रीन बंद या स्लीप के पास की बंद घटनाएँ गिनता है।",
+                                ]).into()
                             };
                             if r.paused {
                                 note.push_str(state.lang().pick([
@@ -807,17 +920,90 @@ impl Renderer {
                                     " · Last gestoppt.",
                                     " · Нагрузка снята.",
                                     " · توقف الحمل.",
+                                    " · Obremenitev ustavljena.",
+                                    " · Carga detenida.",
+                                    " · 负载已停止。",
+                                    " · Carga parada.",
+                                    " · Carga parada.",
+                                    " · Charge arrêtée.",
+                                    " · लोड रुका।",
                                 ]));
                             }
                             (title, hint, line, note)
                         } else {
-                            (state.lang().pick(["Hall · CPU GHz testi", "Hall · CPU GHz test", "Hall · CPU-Takt", "Холл · Частота CPU", "هول · تردد المعالج"]),
-                            state.lang().pick(["Sensör söküldüyse aynı güç profilinde karşılaştır. 5 sn boşta, 15 sn tek iş parçacığında yük.", "Compare on the same power profile after removal. 5 s idle, 15 s single-thread load.", "Nach Sensorausbau gleiches Profil wählen. 5 s Ruhe, 15 s Last auf einem Thread.", "После снятия датчика оставьте тот же профиль. 5 с покоя, 15 с нагрузки в один поток.", "بعد إزالة المستشعر استخدم ملف الطاقة نفسه. 5 ثوانٍ راحة و15 ثانية حمل بمسار واحد."]),
-                            format!("{}  {}      /      {}  {}",state.lang().pick(["Boşta", "Idle", "Ruhe", "Покой", "خمول"]),crate::hall::summary(&h.idle),state.lang().pick(["Yükte", "Load", "Last", "Нагрузка", "حمل"]),crate::hall::summary(&h.load)),
-                            state.lang().pick(["Windows’un bildirdiği en yüksek çekirdek hızının ortalaması (min – maks).", "Mean of the highest reported core speeds (min – max).", "Mittlerer höchster Kerntakt laut Windows (Min.–Max.).", "Среднее максимальных частот ядер по Windows (мин. – макс.).", "متوسط أعلى تردد للنواة حسب Windows (الأدنى – الأعلى)."]).to_string())
+                            (
+                                state.lang().pick([
+                                    "Hall · CPU GHz testi",
+                                    "Hall · CPU GHz test",
+                                    "Hall · CPU-Takt",
+                                    "Холл · Частота CPU",
+                                    "هول · تردد المعالج",
+                                    "Hall · CPU GHz test",
+                                    "Hall · Prueba CPU GHz",
+                                    "霍尔 · CPU 频率测试",
+                                    "Hall · Teste CPU GHz",
+                                    "Hall · Teste CPU GHz",
+                                    "Hall · Test CPU GHz",
+                                    "हॉल · CPU GHz परीक्षण",
+                                ]),
+                                state.lang().pick([
+                                    "Sensör söküldüyse aynı güç profilinde karşılaştır. 5 sn boşta, 15 sn tek iş parçacığında yük.",
+                                    "Compare on the same power profile after removal. 5 s idle, 15 s single-thread load.",
+                                    "Nach Sensorausbau gleiches Profil wählen. 5 s Ruhe, 15 s Last auf einem Thread.",
+                                    "После снятия датчика оставьте тот же профиль. 5 с покоя, 15 с нагрузки в один поток.",
+                                    "بعد إزالة المستشعر استخدم ملف الطاقة نفسه. 5 ثوانٍ راحة و15 ثانية حمل بمسار واحد.",
+                                    "Po odstranitvi senzorja primerjajte na istem profilu. 5 s mirovanja, 15 s enonitne obremenitve.",
+                                    "Compara con el mismo perfil tras retirar el sensor. 5 s reposo, 15 s carga de un hilo.",
+                                    "拆下传感器后请在同一电源配置下对比：5 秒空闲、15 秒单线程负载。",
+                                    "Compare no mesmo perfil após remover o sensor. 5 s repouso, 15 s carga 1 thread.",
+                                    "Compare no mesmo perfil após remover o sensor. 5 s ocioso, 15 s carga em 1 thread.",
+                                    "Comparez sur le même profil après retrait. 5 s repos, 15 s charge monothread.",
+                                    "सेंसर हटाने के बाद उसी पावर प्रोफ़ाइल पर तुलना करें। 5 सेकंड निष्क्रिय, 15 सेकंड सिंगल-थ्रेड लोड।",
+                                ]),
+                                format!(
+                                    "{}  {}      /      {}  {}",
+                                    state.lang().pick([
+                                        "Boşta", "Idle", "Ruhe", "Покой", "خمول", "Mirovanje",
+                                        "Reposo", "空闲", "Repouso", "Ocioso", "Repos", "निष्क्रिय",
+                                    ]),
+                                    crate::hall::summary(&h.idle),
+                                    state.lang().pick([
+                                        "Yükte", "Load", "Last", "Нагрузка", "حمل", "Obremenitev",
+                                        "Carga", "负载", "Carga", "Carga", "Charge", "लोड",
+                                    ]),
+                                    crate::hall::summary(&h.load)
+                                ),
+                                state.lang().pick([
+                                    "Windows’un bildirdiği en yüksek çekirdek hızının ortalaması (min – maks).",
+                                    "Mean of the highest reported core speeds (min – max).",
+                                    "Mittlerer höchster Kerntakt laut Windows (Min.–Max.).",
+                                    "Среднее максимальных частот ядер по Windows (мин. – макс.).",
+                                    "متوسط أعلى تردد للنواة حسب Windows (الأدنى – الأعلى).",
+                                    "Povprečje najvišjih frekvenc jeder po Windows (min – maks).",
+                                    "Media de las frecuencias máximas de núcleo según Windows (mín – máx).",
+                                    "Windows 报告的最高核心频率均值（最低 – 最高）。",
+                                    "Média das frequências máximas de núcleo segundo o Windows (mín – máx).",
+                                    "Média das frequências máximas de núcleo segundo o Windows (mín – máx).",
+                                    "Moyenne des fréquences maximales de cœur selon Windows (min – max).",
+                                    "Windows द्वारा रिपोर्ट उच्चतम कोर गति का औसत (न्यून – अधि)।",
+                                ]).to_string(),
+                            )
                         };
                         if i == 2 && r.estimated {
-                            note=state.lang().pick(["Windows performans sayacından tahmini GHz · Ortalama (min – maks).", "Estimated GHz from Windows performance counters · Mean (min – max).", "Windows-Leistungszähler · Geschätzte GHz im Mittel (Min.–Max.).", "Оценка по счётчику Windows · Среднее в ГГц (мин. – макс.).", "تقدير عداد أداء Windows بالغيغاهرتز · المتوسط (الأدنى – الأعلى)."]).into();
+                            note = state.lang().pick([
+                                "Windows performans sayacından tahmini GHz · Ortalama (min – maks).",
+                                "Estimated GHz from Windows performance counters · Mean (min – max).",
+                                "Windows-Leistungszähler · Geschätzte GHz im Mittel (Min.–Max.).",
+                                "Оценка по счётчику Windows · Среднее в ГГц (мин. – макс.).",
+                                "تقدير عداد أداء Windows بالغيغاهرتز · المتوسط (الأدنى – الأعلى).",
+                                "Ocena GHz iz števcev Windows · Povprečje (min – maks).",
+                                "GHz estimados desde contadores de Windows · Media (mín – máx).",
+                                "基于 Windows 性能计数器的估算 GHz · 均值（最低 – 最高）。",
+                                "GHz estimados pelos contadores do Windows · Média (mín – máx).",
+                                "GHz estimados pelos contadores do Windows · Média (mín – máx).",
+                                "GHz estimés via compteurs Windows · Moyenne (min – max).",
+                                "Windows प्रदर्शन काउंटर से अनुमानित GHz · औसत (न्यून – अधि)।",
+                            ]).into();
                         }
                         if i == 2
                             && !r.result.is_empty()
@@ -831,6 +1017,13 @@ impl Renderer {
                                     "Keine Änderung messbar. Keine Aussage zum Taktlimit möglich.",
                                     "Изменение не измерено. Ограничение частоты не установлено.",
                                     "لم يُقَس تغير التردد. لا يمكن استنتاج حد للسرعة.",
+                                    "Sprememba frekvence ni bila izmerjena. Omejitve ni mogoče potrditi.",
+                                    "No se midió variación de frecuencia. No se puede inferir un límite.",
+                                    "未测到频率变化，无法据此推断限频。",
+                                    "Sem variação de frequência medida. Não é possível inferir limite.",
+                                    "Nenhuma variação de frequência medida. Não é possível inferir limite.",
+                                    "Aucune variation de fréquence mesurée. Impossible de déduire une limite.",
+                                    "फ़्रीक्वेंसी में कोई बदलाव नहीं मापा गया। सीमा का अनुमान नहीं लगाया जा सकता।",
                                 ])
                                 .into();
                         }
@@ -844,11 +1037,31 @@ impl Renderer {
                                     " · Tastenkürzel belegt.",
                                     " · Сочетание недоступно.",
                                     " · الاختصار غير متاح.",
+                                    " · Bližnjica ni na voljo.",
+                                    " · Atajo no disponible.",
+                                    " · 快捷键不可用。",
+                                    " · Atalho indisponível.",
+                                    " · Atalho indisponível.",
+                                    " · Raccourci indisponible.",
+                                    " · शॉर्टकट उपलब्ध नहीं।",
                                 ]));
                             }
                         }
                         if i == 0 && h.chrome_failed {
-                            note=state.lang().pick(["Chrome açılamadı. İzleme sürüyor, tarayıcını elle açabilirsin.", "Chrome could not start. Monitoring continues. Open your browser manually.", "Chrome startet nicht. Beobachtung läuft. Browser manuell öffnen.", "Chrome не запустился. Наблюдение идёт. Откройте браузер вручную.", "تعذر فتح Chrome. المراقبة مستمرة. افتح المتصفح يدويًا."]).into();
+                            note = state.lang().pick([
+                                "Chrome açılamadı. İzleme sürüyor, tarayıcını elle açabilirsin.",
+                                "Chrome could not start. Monitoring continues. Open your browser manually.",
+                                "Chrome startet nicht. Beobachtung läuft. Browser manuell öffnen.",
+                                "Chrome не запустился. Наблюдение идёт. Откройте браузер вручную.",
+                                "تعذر فتح Chrome. المراقبة مستمرة. افتح المتصفح يدويًا.",
+                                "Chrome se ni mogel zagnati. Spremljanje se nadaljuje; odprite brskalnik ročno.",
+                                "No se pudo iniciar Chrome. El seguimiento sigue; abre el navegador manualmente.",
+                                "无法启动 Chrome，监测仍在继续，请手动打开浏览器。",
+                                "Não foi possível abrir o Chrome. A monitorização continua; abra manualmente.",
+                                "Não foi possível abrir o Chrome. O monitoramento continua; abra manualmente.",
+                                "Impossible de lancer Chrome. La surveillance continue ; ouvrez-le manuellement.",
+                                "Chrome शुरू नहीं हो सका। निगरानी जारी है; ब्राउज़र स्वयं खोलें।",
+                            ]).into();
                         }
                         if r.no_log {
                             note = state
@@ -859,6 +1072,13 @@ impl Renderer {
                                     "Protokollfehler. Werte vom Bildschirm sichern.",
                                     "Журнал недоступен. Сохраните значения с экрана.",
                                     "تعذرت كتابة السجل. احفظ القيم الظاهرة.",
+                                    "Dnevnik ni na voljo. Shranite vrednosti z zaslona.",
+                                    "Registro no disponible. Guarda los valores en pantalla.",
+                                    "日志无法写入，请保存屏幕上的数值。",
+                                    "Registo indisponível. Guarde os valores no ecrã.",
+                                    "Log indisponível. Salve os valores na tela.",
+                                    "Journal indisponible. Notez les valeurs à l’écran.",
+                                    "लॉग उपलब्ध नहीं। स्क्रीन के मान सहेज लें।",
                                 ])
                                 .into();
                         }
@@ -888,28 +1108,25 @@ impl Renderer {
                             TXT_LEFT_CENTER,
                         );
                         let status = match r.result {
-                            "running" => {
-                                state
-                                    .lang()
-                                    .pick(["Çalışıyor", "Running", "Aktiv", "Идёт", "جارٍ"])
-                            }
+                            "running" => state.lang().pick([
+                                "Çalışıyor", "Running", "Aktiv", "Идёт", "جارٍ", "Teče",
+                                "En curso", "运行中", "Em curso", "Executando", "En cours",
+                                "चल रहा है",
+                            ]),
                             "done" => state.lang().pick([
-                                "Bitti",
-                                "Finished",
-                                "Fertig",
-                                "Готово",
-                                "اكتمل",
+                                "Bitti", "Finished", "Fertig", "Готово", "اكتمل", "Končano",
+                                "Finalizado", "已完成", "Concluído", "Concluído", "Terminé",
+                                "पूर्ण",
                             ]),
                             "stopped" => state.lang().pick([
-                                "Durduruldu",
-                                "Stopped",
-                                "Gestoppt",
-                                "Остановлен",
-                                "متوقف",
+                                "Durduruldu", "Stopped", "Gestoppt", "Остановлен", "متوقف",
+                                "Ustavljeno", "Detenido", "已停止", "Parado", "Parado",
+                                "Arrêté", "रुका हुआ",
                             ]),
-                            _ => state
-                                .lang()
-                                .pick(["Hazır", "Ready", "Bereit", "Готов", "جاهز"]),
+                            _ => state.lang().pick([
+                                "Hazır", "Ready", "Bereit", "Готов", "جاهز", "Pripravljen",
+                                "Listo", "就绪", "Pronto", "Pronto", "Prêt", "तैयार",
+                            ]),
                         };
                         c.draw_text(
                             &format!("{}   \u{200e}{} / {} s", status, r.elapsed, end),
@@ -1065,18 +1282,7 @@ fn draw_header(
     );
 
     draw_button(c, fonts, &layout.report_btn, hovered);
-
-    let seg_box = Rect::new(
-        layout.languages[0].rect.x,
-        layout.languages[0].rect.y,
-        layout.languages[0].rect.w * 5.,
-        layout.languages[0].rect.h,
-    );
-    c.fill_rounded(seg_box, 6.0, theme::SURFACE);
-    for btn in &layout.languages {
-        draw_segment_half(c, fonts, btn, hovered);
-    }
-    c.stroke_rounded(seg_box, 6.0, theme::BORDER, 1.0);
+    draw_button(c, fonts, &layout.lang_btn, hovered);
 }
 
 fn draw_nav(c: &mut Canvas<'_>, fonts: &FontSet, layout: &UiLayout, hovered: Option<&ActionId>) {
@@ -2905,6 +3111,7 @@ fn draw_scrollbar(c: &mut Canvas<'_>, layout: &UiLayout) {
     );
 }
 
+#[allow(dead_code)]
 fn draw_segment_half(
     c: &mut Canvas<'_>,
     fonts: &FontSet,

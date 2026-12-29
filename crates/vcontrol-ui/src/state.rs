@@ -248,7 +248,7 @@ impl RamSavingsTracker {
 }
 
 pub struct AppState {
-    pub switches: [bool; 6],
+    pub switches: [bool; 7],
     pub bios_changed: bool,
     pub hall: crate::hall::Diagnostics,
     pub demo_mode: bool,
@@ -310,7 +310,7 @@ impl AppState {
         }
 
         Self {
-            switches: [false; 6],
+            switches: [false; 7],
             bios_changed: false,
             hall: Default::default(),
             demo_mode,
@@ -840,9 +840,26 @@ pub fn build_report_issue_url(board_id: Option<&str>, bios: Option<&str>, lang: 
         Lang::Tr => format!(
             "Anakart: `{board}`\nBIOS: `{bios_v}`\n\n### Probe JSON\nPanoya kopyalanan JSON raporunu aşağıya yapıştırın (`Ctrl+V`):\n\n```json\n\n```"
         ),
-        Lang::De|Lang::Ar|Lang::Ru=>format!("{}: {board} (BIOS {bios_v})\n\n{} (Ctrl+V)",i18n::strings(lang).board_label,lang.pick(["","","JSON-Bericht einfügen","Вставьте отчёт JSON","ألصق تقرير JSON"])),
         Lang::En => format!(
             "Board: `{board}`\nBIOS: `{bios_v}`\n\n### Probe JSON\nPaste the probe JSON copied to your clipboard below (`Ctrl+V`):\n\n```json\n\n```"
+        ),
+        _ => format!(
+            "{}: {board} (BIOS {bios_v})\n\n{} (Ctrl+V)",
+            i18n::strings(lang).board_label,
+            lang.pick([
+                "",
+                "",
+                "JSON-Bericht einfügen",
+                "Вставьте отчёт JSON",
+                "ألصق تقرير JSON",
+                "Prilepite poročilo JSON",
+                "Pega el informe JSON",
+                "粘贴 JSON 报告",
+                "Cole o relatório JSON",
+                "Cole o relatório JSON",
+                "Collez le rapport JSON",
+                "JSON रिपोर्ट पेस्ट करें",
+            ])
         ),
     };
     format!(

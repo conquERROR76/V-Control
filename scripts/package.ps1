@@ -10,6 +10,7 @@ try {
     foreach ($n in 'vcontrol-service', 'vcontrol-watchdog', 'vcontrol-ui') {
         Copy-Item "target\release\$n.exe" $out -Force
     }
+    Copy-Item "target\release\vcontrol_vcam.dll" $out -Force
     Copy-Item scripts\install.ps1, scripts\uninstall.ps1, scripts\kur.cmd, scripts\kaldir.cmd, docs\HP-BLOATWARE.md, docs\HALL.md, docs\LAB.md, LICENSE $out -Force
     Compress-Archive -Path "$out\*" -DestinationPath (Join-Path $root 'dist\V-Control.zip') -Force
     Write-Host "Package: $out"

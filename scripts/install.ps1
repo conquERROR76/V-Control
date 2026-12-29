@@ -8,7 +8,7 @@ foreach ($s in 'VControlWatchdog', 'VControlSvc') {
 }
 & "$PSScriptRoot\vcontrol-service.exe" install
 if ($LASTEXITCODE -ne 0) { throw 'Service install failed.' }
-Copy-Item "$PSScriptRoot\vcontrol-ui.exe", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\kaldir.cmd" $target -Force
+Copy-Item "$PSScriptRoot\vcontrol-ui.exe", "$PSScriptRoot\vcontrol_vcam.dll", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\kaldir.cmd" $target -Force
 $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\V-Control.lnk")
 $lnk.TargetPath = "$target\vcontrol-ui.exe"
 $lnk.WorkingDirectory = $target

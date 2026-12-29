@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/vcontrol-core", "crates/vcontrol-service", "crates/vcontrol-watchdog", "crates/vcontrol-ui"]
+members = ["crates/vcontrol-core", "crates/vcontrol-service", "crates/vcontrol-watchdog", "crates/vcontrol-ui", "crates/vcontrol-vcam"]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2021"
 license = "MIT"
 

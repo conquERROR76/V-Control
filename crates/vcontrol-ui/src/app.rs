@@ -539,6 +539,50 @@ impl AppWindow {
                     self.invalidate();
                 }
             }
+            ActionId::OpenLanguageMenu => {
+                use windows::Win32::Foundation::POINT;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, TrackPopupMenu,
+                    MF_CHECKED, MF_STRING, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
+                };
+                unsafe {
+                    if let Ok(menu) = CreatePopupMenu() {
+                        for (idx, l) in Lang::ALL.iter().enumerate() {
+                            let label = to_wide_null(&format!("{} ({})", l.name(), l.code()));
+                            let flags = if *l == self.state.settings.lang {
+                                MF_STRING | MF_CHECKED
+                            } else {
+                                MF_STRING
+                            };
+                            let _ = AppendMenuW(menu, flags, idx + 1, PCWSTR(label.as_ptr()));
+                        }
+                        let mut pt = POINT::default();
+                        let _ = GetCursorPos(&mut pt);
+                        let _ = SetForegroundWindow(self.hwnd);
+                        let cmd = TrackPopupMenu(
+                            menu,
+                            TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
+                            pt.x,
+                            pt.y,
+                            0,
+                            self.hwnd,
+                            None,
+                        );
+                        let _ = DestroyMenu(menu);
+                        if cmd.0 > 0 {
+                            let idx = (cmd.0 as usize).saturating_sub(1);
+                            if let Some(&lang) = Lang::ALL.get(idx) {
+                                if self.state.settings.lang != lang {
+                                    self.state.settings.lang = lang;
+                                    self.persist_settings();
+                                    self.sync_titles_and_tray();
+                                    self.invalidate();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             ActionId::DemoToggleOverride => {
                 if self.state.demo_mode {
                     self.state.demo_override = !self.state.demo_override;

@@ -106,6 +106,7 @@ pub enum ActionId {
     HallChrome,
     SelectPage(Page),
     Language(Lang),
+    OpenLanguageMenu,
     ReportDevice,
     RetryConnect,
     DismissToast,
@@ -173,6 +174,7 @@ pub enum ButtonStyle {
     Danger,
     Subtle,
     SegmentActive,
+    #[allow(dead_code)]
     SegmentInactive,
 }
 
@@ -429,7 +431,7 @@ pub struct SettingsPageLayout {
     pub preview_box: Rect,
 
     pub general_card: Rect,
-    pub languages: [ButtonItem; 5],
+    pub languages: [ButtonItem; i18n::LANG_COUNT],
     pub startup_btn: ButtonItem,
     pub start_min_btn: ButtonItem,
     pub close_tray_btn: ButtonItem,
@@ -481,7 +483,7 @@ pub struct UiLayout {
 
     pub header_rect: Rect,
     pub report_btn: ButtonItem,
-    pub languages: [ButtonItem; 5],
+    pub lang_btn: ButtonItem,
 
     pub nav_rect: Rect,
     pub tabs: Vec<TabItem>,
@@ -516,27 +518,18 @@ impl UiLayout {
         );
 
         // Header right-aligned controls
-        let lang_btn_w = 34.0;
+        let lang_btn_w = 76.0;
         let lang_h = 28.0;
         let lang_y = (HEADER_H - lang_h) * 0.5;
-        let start = w - PAD_X - 5. * lang_btn_w;
-        let languages = Lang::ALL.map(|l| ButtonItem {
-            rect: Rect::new(
-                start + l as usize as f32 * lang_btn_w,
-                lang_y,
-                lang_btn_w,
-                lang_h,
-            ),
-            label: l.code().into(),
-            action: ActionId::Language(l),
-            style: if lang == l {
-                ButtonStyle::SegmentActive
-            } else {
-                ButtonStyle::SegmentInactive
-            },
+        let lang_x = w - PAD_X - lang_btn_w;
+        let lang_btn = ButtonItem {
+            rect: Rect::new(lang_x, lang_y, lang_btn_w, lang_h),
+            label: format!("{} ▾", lang.code()),
+            action: ActionId::OpenLanguageMenu,
+            style: ButtonStyle::Secondary,
             enabled: true,
-        });
-        let report_rect = Rect::new(start - 158., lang_y, 148., lang_h);
+        };
+        let report_rect = Rect::new(lang_x - 158.0, lang_y, 148.0, lang_h);
         let report_btn = ButtonItem {
             rect: report_rect,
             label: s.report_device.into(),
@@ -727,13 +720,13 @@ impl UiLayout {
             Page::Lab => {
                 let width = (card_w - 52.0) / 3.0;
                 const GROUPS: [&[usize]; 4] = [
-                    &[0, 1, 2, 3, 4, 5],
+                    &[0, 1, 2, 3, 4, 5, 28],
                     &[6, 7, 8, 9, 10, 11],
                     &[12, 13, 14, 15, 16, 26, 17, 25, 27],
                     &[18, 19, 24, 20, 21, 22, 23],
                 ];
                 let mut section_ys = [0.0_f32; 4];
-                let mut buttons = Vec::with_capacity(28);
+                let mut buttons = Vec::with_capacity(29);
                 let mut cy = 48.0_f32;
                 for (g_idx, ids) in GROUPS.iter().enumerate() {
                     section_ys[g_idx] = cy;
@@ -742,7 +735,7 @@ impl UiLayout {
                         let row = slot / 3;
                         let col = slot % 3;
                         let top = y + cy + row as f32 * 43.0;
-                        let demo_ok = matches!(id, 0..=4 | 9 | 11);
+                        let demo_ok = matches!(id, 0..=4 | 9 | 11 | 28);
                         buttons.push(ButtonItem {
                             rect: Rect::new(
                                 card_x + 16.0 + col as f32 * (width + 10.0),
@@ -774,9 +767,15 @@ impl UiLayout {
                     let top = y + mode as usize as f32 * 184.0;
                     let active = state.hall.active == Some(mode);
                     let label = if active {
-                        lang.pick(["Durdur", "Stop", "Stopp", "Стоп", "إيقاف"])
+                        lang.pick([
+                            "Durdur", "Stop", "Stopp", "Стоп", "إيقاف", "Ustavi", "Detener",
+                            "停止", "Parar", "Parar", "Arrêter", "रोकें",
+                        ])
                     } else {
-                        lang.pick(["Başlat", "Start", "Start", "Начать", "ابدأ"])
+                        lang.pick([
+                            "Başlat", "Start", "Start", "Начать", "ابدأ", "Zaženi", "Iniciar",
+                            "开始", "Iniciar", "Iniciar", "Démarrer", "शुरू करें",
+                        ])
                     };
                     (
                         Rect::new(card_x, top, card_w, 172.0),
@@ -798,6 +797,13 @@ impl UiLayout {
                             "Protokolle",
                             "Журналы",
                             "فتح السجلات",
+                            "Odpri dnevnike",
+                            "Abrir registros",
+                            "打开日志",
+                            "Abrir registos",
+                            "Abrir logs",
+                            "Ouvrir journaux",
+                            "लॉग खोलें",
                         ])
                         .into(),
                     action: ActionId::HallFolder,
@@ -813,6 +819,13 @@ impl UiLayout {
                             "Chrome-Test",
                             "Тест Chrome",
                             "اختبار Chrome",
+                            "Chrome test",
+                            "Prueba Chrome",
+                            "Chrome 测试",
+                            "Teste Chrome",
+                            "Teste Chrome",
+                            "Test Chrome",
+                            "Chrome परीक्षण",
                         ])
                         .into(),
                     action: ActionId::HallChrome,
@@ -867,7 +880,7 @@ impl UiLayout {
             scroll_y,
             header_rect,
             report_btn,
-            languages,
+            lang_btn,
             nav_rect,
             tabs,
             footer_rect,
@@ -897,7 +910,7 @@ impl UiLayout {
         }
 
         // Fixed header
-        for btn in self.languages.iter().chain([&self.report_btn]) {
+        for btn in [&self.lang_btn, &self.report_btn] {
             if btn.enabled && btn.rect.contains(px, py) {
                 return Some(HitResult::Action(btn.action.clone()));
             }
@@ -2474,19 +2487,31 @@ fn compute_settings_page(
     // 2. General Settings Card
     let gen_y = y;
     let mut gcy = gen_y + 46.0;
-    let step = ((inner_w - 250.) / 5.).min(100.);
-    let languages = Lang::ALL.map(|l| ButtonItem {
-        rect: Rect::new(ctrl_x + l as usize as f32 * step, gcy, step - 4., 28.),
-        label: l.name().into(),
-        action: ActionId::Language(l),
-        style: if lang == l {
-            ButtonStyle::SegmentActive
-        } else {
-            ButtonStyle::Secondary
-        },
-        enabled: true,
+    let cols = 4usize;
+    let step = ((inner_w - 250.0) / cols as f32).min(126.0);
+    let languages = Lang::ALL.map(|l| {
+        let idx = l as usize;
+        let row = idx / cols;
+        let col = idx % cols;
+        ButtonItem {
+            rect: Rect::new(
+                ctrl_x + col as f32 * step,
+                gcy + row as f32 * 34.0,
+                step - 4.0,
+                28.0,
+            ),
+            label: l.name().into(),
+            action: ActionId::Language(l),
+            style: if lang == l {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        }
     });
-    gcy += 40.0;
+    let lang_rows = i18n::LANG_COUNT.div_ceil(cols);
+    gcy += lang_rows as f32 * 34.0 + 10.0;
 
     let startup_btn = ButtonItem {
         rect: Rect::new(ctrl_x, gcy, 114.0, 28.0),
@@ -2668,11 +2693,23 @@ mod tests {
             for page in Page::ALL {
                 state.page = page;
                 let layout = UiLayout::compute(&state, 980., 740.);
-                for (btn, target) in layout.languages.iter().zip(Lang::ALL) {
-                    assert_eq!(
-                        layout.hit_test(&state, btn.rect.x + 5., btn.rect.y + 5.),
-                        Some(ActionId::Language(target))
-                    );
+                assert_eq!(
+                    layout.hit_test(&state, layout.lang_btn.rect.x + 5., layout.lang_btn.rect.y + 5.),
+                    Some(ActionId::OpenLanguageMenu)
+                );
+                if let PageLayout::Settings(ref p) = layout.page {
+                    state.scroll_y = p.general_card.y.max(0.0);
+                    let scrolled = UiLayout::compute(&state, 980., 740.);
+                    if let PageLayout::Settings(ref sp) = scrolled.page {
+                        for (btn, target) in sp.languages.iter().zip(Lang::ALL) {
+                            let wy = btn.rect.y + scrolled.content_viewport.y - scrolled.scroll_y + 5.0;
+                            assert_eq!(
+                                scrolled.hit_test(&state, btn.rect.x + 5., wy),
+                                Some(ActionId::Language(target))
+                            );
+                        }
+                    }
+                    state.scroll_y = 0.0;
                 }
             }
         }
@@ -2701,11 +2738,11 @@ mod tests {
             );
         }
 
-        // Verify Lab section headers and 28 buttons never overlap each other or exceed card bounds
+        // Verify Lab section headers and 29 buttons never overlap each other or exceed card bounds
         state.page = Page::Lab;
         let lab_layout = UiLayout::compute(&state, 980.0, 740.0);
         if let PageLayout::Lab(buttons, card, section_ys) = &lab_layout.page {
-            assert_eq!(buttons.len(), 28);
+            assert_eq!(buttons.len(), 29);
             for (i, a) in buttons.iter().enumerate() {
                 assert!(a.rect.y >= card.y && a.rect.bottom() <= card.bottom());
                 for &sy in section_ys {

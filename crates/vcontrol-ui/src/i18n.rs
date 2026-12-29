@@ -1,4 +1,4 @@
-//! Localization: Five languages with instant switching.
+//! Localization: Twelve languages with instant switching.
 
 use serde::{Deserialize, Serialize};
 use vcontrol_core::catalog::{Advice, HpService};
@@ -16,22 +16,74 @@ pub enum Lang {
     De,
     Ru,
     Ar,
+    Sl,
+    Es,
+    Zh,
+    Pt,
+    PtBr,
+    Fr,
+    Hi,
 }
 #[path = "ar.rs"]
 mod ar;
 #[path = "de.rs"]
 mod de;
+#[path = "es.rs"]
+mod es;
+#[path = "fr.rs"]
+mod fr;
+#[path = "hi.rs"]
+mod hi;
+#[path = "pt.rs"]
+mod pt;
+#[path = "pt_br.rs"]
+mod pt_br;
 #[path = "ru.rs"]
 mod ru;
+#[path = "sl.rs"]
+mod sl;
+#[path = "zh.rs"]
+mod zh;
+
+pub const LANG_COUNT: usize = 12;
+
 impl Lang {
-    pub const ALL: [Self; 5] = [Self::Tr, Self::En, Self::De, Self::Ru, Self::Ar];
+    pub const ALL: [Self; LANG_COUNT] = [
+        Self::Tr,
+        Self::En,
+        Self::De,
+        Self::Ru,
+        Self::Ar,
+        Self::Sl,
+        Self::Es,
+        Self::Zh,
+        Self::Pt,
+        Self::PtBr,
+        Self::Fr,
+        Self::Hi,
+    ];
     pub fn code(self) -> &'static str {
-        ["TR", "EN", "DE", "RU", "AR"][self as usize]
+        [
+            "TR", "EN", "DE", "RU", "AR", "SL", "ES", "ZH", "PT", "PT-BR", "FR", "HI",
+        ][self as usize]
     }
     pub fn name(self) -> &'static str {
-        ["Türkçe", "English", "Deutsch", "Русский", "العربية"][self as usize]
+        [
+            "Türkçe",
+            "English",
+            "Deutsch",
+            "Русский",
+            "العربية",
+            "Slovenščina",
+            "Español",
+            "中文",
+            "Português",
+            "Português (BR)",
+            "Français",
+            "हिन्दी",
+        ][self as usize]
     }
-    pub fn pick(self, t: [&'static str; 5]) -> &'static str {
+    pub fn pick(self, t: [&'static str; LANG_COUNT]) -> &'static str {
         t[self as usize]
     }
 }
@@ -712,6 +764,13 @@ pub fn strings(lang: Lang) -> &'static Strings {
         Lang::De => &de::TEXT,
         Lang::Ru => &ru::TEXT,
         Lang::Ar => &ar::TEXT,
+        Lang::Sl => &sl::TEXT,
+        Lang::Es => &es::TEXT,
+        Lang::Zh => &zh::TEXT,
+        Lang::Pt => &pt::TEXT,
+        Lang::PtBr => &pt_br::TEXT,
+        Lang::Fr => &fr::TEXT,
+        Lang::Hi => &hi::TEXT,
     }
 }
 
@@ -726,6 +785,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "Nutzungs- und Gerätedaten an HP. Kein Funktionsverlust erwartet.",
                 "Передаёт данные об устройстве в HP. Потери функций не ожидается.",
                 "يرسل بيانات الاستخدام والجهاز إلى HP. لا يُتوقع فقدان وظائف.",
+                "Pošilja podatke o uporabi in napravi družbi HP. Izguba funkcij ni pričakovana.",
+                "Envía datos de uso y dispositivo a HP. No se espera pérdida de funciones.",
+                "向 HP 发送使用与设备数据，通常不影响任何功能。",
+                "Envia dados de utilização e do dispositivo à HP. Sem perda de funções esperada.",
+                "Envia dados de uso e do aparelho à HP. Sem perda de funções esperada.",
+                "Envoie des données d’utilisation et d’appareil à HP. Aucune perte de fonction attendue.",
+                "HP को उपयोग और डिवाइस डेटा भेजता है। किसी सुविधा के नुकसान की आशंका नहीं।",
             ]),
             "HPDiagsCap" => lang.pick([
                 svc.effect_tr,
@@ -733,6 +799,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "Hardwaretests in HP Support Assistant können ausfallen.",
                 "Тесты оборудования в HP Support Assistant могут перестать работать.",
                 "قد تتوقف اختبارات الأجهزة في HP Support Assistant.",
+                "Preizkusi strojne opreme v HP Support Assistant morda ne bodo delovali.",
+                "Las pruebas de hardware en HP Support Assistant pueden dejar de funcionar.",
+                "HP Support Assistant 中的硬件检测可能无法运行。",
+                "Os testes de hardware no HP Support Assistant podem deixar de funcionar.",
+                "Os testes de hardware no HP Support Assistant podem parar de funcionar.",
+                "Les tests matériels de HP Support Assistant peuvent ne plus fonctionner.",
+                "HP Support Assistant में हार्डवेयर परीक्षण बंद हो सकते हैं।",
             ]),
             "HPNetworkCap" => lang.pick([
                 svc.effect_tr,
@@ -740,6 +813,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "OMEN Network Booster entfällt. Internet bleibt verfügbar.",
                 "Отключает OMEN Network Booster. Интернет останется доступен.",
                 "يتوقف OMEN Network Booster ويبقى الإنترنت متاحًا.",
+                "Onemogoči OMEN Network Booster. Internet ostane na voljo.",
+                "Desactiva OMEN Network Booster. Internet sigue funcionando con normalidad.",
+                "停用 OMEN Network Booster，网络连接保持正常。",
+                "Desativa o OMEN Network Booster. A Internet continua disponível.",
+                "Desativa o OMEN Network Booster. A internet continua funcionando normalmente.",
+                "Désactive OMEN Network Booster. Internet reste disponible.",
+                "OMEN Network Booster बंद होता है। इंटरनेट सामान्य रूप से चलता रहेगा।",
             ]),
             "HPAppHelperCap" => lang.pick([
                 svc.effect_tr,
@@ -747,6 +827,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "Einige Funktionen von HP Support Assistant und OMEN Gaming Hub entfallen.",
                 "Часть функций HP Support Assistant и OMEN Gaming Hub отключится.",
                 "قد تتعطل بعض وظائف HP Support Assistant وOMEN Gaming Hub.",
+                "Nekatere funkcije HP Support Assistant in OMEN Gaming Hub ne bodo delovale.",
+                "Algunas funciones de HP Support Assistant y OMEN Gaming Hub dejarán de funcionar.",
+                "HP Support Assistant 和 OMEN Gaming Hub 的部分功能将不可用。",
+                "Algumas funções do HP Support Assistant e do OMEN Gaming Hub deixarão de funcionar.",
+                "Alguns recursos do HP Support Assistant e do OMEN Gaming Hub deixarão de funcionar.",
+                "Certaines fonctions de HP Support Assistant et OMEN Gaming Hub ne fonctionneront plus.",
+                "HP Support Assistant और OMEN Gaming Hub की कुछ सुविधाएँ बंद हो सकती हैं।",
             ]),
             "HPSysInfoCap" => lang.pick([
                 svc.effect_tr,
@@ -754,6 +841,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "HP-Apps erkennen das Gerät eventuell nicht mehr.",
                 "Приложения HP могут не распознать устройство.",
                 "قد يتعذر على تطبيقات HP التعرف على الجهاز.",
+                "Aplikacije HP morda ne bodo več prepoznale naprave.",
+                "Es posible que las aplicaciones de HP no reconozcan el equipo.",
+                "HP 应用可能无法识别设备信息。",
+                "As aplicações HP podem deixar de reconhecer o dispositivo.",
+                "Os aplicativos da HP podem não reconhecer o aparelho.",
+                "Les applications HP risquent de ne plus reconnaître l’appareil.",
+                "HP ऐप्स डिवाइस को पहचानने में विफल हो सकते हैं।",
             ]),
             "HPOmenCap" => lang.pick([
                 svc.effect_tr,
@@ -761,6 +855,13 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
                 "OMEN Gaming Hub verliert Leistungs- und Lichtsteuerung.",
                 "В OMEN Gaming Hub отключится управление мощностью и подсветкой.",
                 "يتوقف التحكم بالأداء والإضاءة في OMEN Gaming Hub.",
+                "OMEN Gaming Hub izgubi nadzor zmogljivosti in osvetlitve.",
+                "OMEN Gaming Hub perderá el control de rendimiento e iluminación.",
+                "OMEN Gaming Hub 将失去性能与灯光控制功能。",
+                "O OMEN Gaming Hub perde o controlo de desempenho e iluminação.",
+                "O OMEN Gaming Hub perde o controle de desempenho e iluminação.",
+                "OMEN Gaming Hub perdra le contrôle des performances et de l’éclairage.",
+                "OMEN Gaming Hub में प्रदर्शन और लाइटिंग नियंत्रण बंद हो जाएगा।",
             ]),
             _ => svc.effect_en,
         },
@@ -806,11 +907,6 @@ pub fn mux_label(mode: Option<MuxMode>, lang: Lang) -> &'static str {
 
 pub fn feature_name(feature: Feature, lang: Lang) -> &'static str {
     match (feature, lang) {
-        (Feature::Thermal, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).thermal_mode_label,
-        (Feature::Fan, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).tab_fans,
-        (Feature::GpuPower, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).metric_gpu_power,
-        (Feature::Keyboard, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).tab_keyboard,
-        (Feature::Mux, Lang::De | Lang::Ru | Lang::Ar) => "MUX",
         (Feature::Thermal, Lang::Tr) => "Termal Mod",
         (Feature::Thermal, Lang::En) => "Thermal Mode",
         (Feature::Fan, Lang::Tr) => "Fan Kontrolü",
@@ -821,6 +917,11 @@ pub fn feature_name(feature: Feature, lang: Lang) -> &'static str {
         (Feature::Keyboard, Lang::En) => "Keyboard RGB",
         (Feature::Mux, Lang::Tr) => "MUX Anahtarı",
         (Feature::Mux, Lang::En) => "MUX Switch",
+        (Feature::Thermal, _) => strings(lang).thermal_mode_label,
+        (Feature::Fan, _) => strings(lang).tab_fans,
+        (Feature::GpuPower, _) => strings(lang).metric_gpu_power,
+        (Feature::Keyboard, _) => strings(lang).tab_keyboard,
+        (Feature::Mux, _) => "MUX",
     }
 }
 

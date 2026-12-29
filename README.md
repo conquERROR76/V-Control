@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.3" width="100%" />
+  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.4" width="100%" />
 </p>
 
 # V-Control.
 
-**HP Victus ve OMEN için sürücüsüz, 5 dilli Windows kontrol, teşhis ve güç otomasyonu merkezi.**
-*Driverless, 5-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
+**HP Victus ve OMEN için sürücüsüz, 12 dilli Windows kontrol, teşhis ve güç otomasyonu merkezi.**
+*Driverless, 12-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
 
 <p>
-  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.3"><img src="https://img.shields.io/badge/Release-v0.0.3-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.3" /></a>
+  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.4"><img src="https://img.shields.io/badge/Release-v0.0.4-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.4" /></a>
   <img src="https://img.shields.io/badge/Theme-bykyo_Brand-FFDD00?style=for-the-badge&labelColor=18181D" alt="bykyo Brand Theme" />
-  <img src="https://img.shields.io/badge/Language-TR_|_EN_|_DE_|_RU_|_AR-F5F5F7?style=for-the-badge&labelColor=18181D" alt="Language TR EN DE RU AR" />
+  <img src="https://img.shields.io/badge/Languages-12_(TR|EN|DE|RU|AR|SL|ES|ZH|PT|PT--BR|FR|HI)-F5F5F7?style=for-the-badge&labelColor=18181D" alt="12 Languages" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5F5F7?style=for-the-badge&labelColor=0D0D0F" alt="License MIT" /></a>
 </p>
 
@@ -32,20 +32,20 @@
 
 ## Hızlı başlangıç
 
-1. [v0.0.3 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.3) sayfasından **V-Control-v0.0.3-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.3-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
+1. [v0.0.4 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.4) sayfasından **V-Control-v0.0.4-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.4-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
 2. **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları için** doğrudan `vcontrol-ui.exe` dosyasını aç. Bu araçlar yönetici izni veya kurulu V-Control servisi istemez.
 3. **Donanım kontrolü ve HP servis yönetimi (UnbloatHP) için** `kur.cmd` dosyasını çalıştırıp yönetici iznini onayla. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
 
 ## Lab — Teşhis, güç ve kişiselleştirme
 
-**v0.0.3** sürümüyle birlikte **37B-3 (Kalkan)** resmi logosu uygulama ikonu, kısayol, pencere/tepsi, üst başlık ve servis raporuna entegre edildi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
+**v0.0.4** sürümüyle birlikte **tek tıkla sistem genelinde minimal webcam aynalama modu** (`vcontrol_vcam.dll`, boşta %0 CPU) ve **7 yeni dil** (Slovence, İspanyolca, Çince, Portekizce, Brezilya Portekizcesi, Fransızca, Hintçe — toplam 12 dil) eklendi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
 
 ![V-Control v0.0.3 Lab sekmesi](docs/images/lab-v003.png)
 
 | Kategori | Özellikler |
 |---|---|
 | **Teşhis & Güvenilirlik** | **Hall analiz merkezi**, **5 dakikalık kalıcı Kara Kutu** (uyku/kapanma/çökme kurtarma), **anonim HTML + otomatik PDF teknik servis raporu**, **GUI donanım doğrulama sihirbazı**, **iki aşamalı çift fan sağlık testi**, **BIOS değişiklik uyarısı**, **performans kaybı ve aylık termal trend analizi**, **donanım uyumluluk merkezi** |
-| **Akıllı Güç Yönetimi** | **Uygulama/oyun (EXE) bazlı otomatik profiller**, **Pilde 60 Hz / Prizde maks. Hz**, **otomatik CPU Turbo Boost kontrolü**, **pil sağlığı & anlık W + HP ABO + adaptör yetersizliği uyarısı**, **istek üzerine RTX GPU süreç listesi**, **Gece modu**, **AC-özel 30 dk crash-safe geçici kapak koruması** |
+| **Akıllı Güç Yönetimi** | **Uygulama/oyun (EXE) bazlı otomatik profiller**, **Pilde 60 Hz / Prizde maks. Hz**, **otomatik CPU Turbo Boost kontrolü**, **pil sağlığı & anlık W + HP ABO + adaptör yetersizliği uyarısı**, **istek üzerine RTX GPU süreç listesi**, **Gece modu**, **AC-özel 30 dk crash-safe geçici kapak koruması**, **tek tıkla sistem genelinde webcam aynalama (`V-Control Mirror`)** |
 | **Kişiselleştirme & Performans** | **Sıfır enjeksiyonlu click-through oyun içi HUD** (PresentMon/RTSS gerçek FPS, RAM, °C, RPM, W), **OMEN tuşu tek/çift/uzun basış ataması**, **sıcaklığa göre RGB + klavye ışık zaman aşımı/pilde kapatma**, **salt-okunur fan eğrisi simülatörü**, **anakart doğrulamalı profil paylaşımı (JSON)** |
 
 ## Hall sensörü testleri
@@ -92,7 +92,7 @@ flowchart LR
     WD -.-> DB
 ```
 
-- **Arayüz ve Lab Katmanı (`vcontrol-ui`):** Standart kullanıcı yetkisiyle çalışır; 5 dilli arayüz, tek/çift tepsi simgeleri, Hall testleri, 5 dakikalık Kara Kutu, anonim HTML/PDF servis raporu, oyun içi click-through HUD ve güç/ekran/uygulama otomasyonlarını yönetir.
+- **Arayüz ve Lab Katmanı (`vcontrol-ui` + `vcontrol-vcam`):** Standart kullanıcı yetkisiyle çalışır; 12 dilli arayüz, tek/çift tepsi simgeleri, Hall testleri, 5 dakikalık Kara Kutu, anonim HTML/PDF servis raporu, oyun içi click-through HUD, boşta %0 CPU sistem genelinde webcam aynalama (`vcontrol_vcam.dll`) ve güç/ekran/uygulama otomasyonlarını yönetir.
 - **Güvenli IPC Katmanı (`vcontrol-core` + Named Pipe):** Sıkı ACL politikaları ve boyut sınırlarıyla arayüz ile yetkili servis arasındaki tüm komutları ve anakart/BIOS doğrulama sözleşmesini taşır.
 - **Yetkili Servis Katmanı (`vcontrol-service`):** HP WMI BIOS (`hpqBIntM` / `hpqBEvnt`), Windows SCM (UnbloatHP + geri alma), NVML telemetrisi ve iki aşamalı donanım doğrulama sihirbazını (`verify` / `verify-ui`) çalıştırır.
 - **Emniyet Katmanı (`vcontrol-watchdog`):** Servis kalp atışını ve BIOS tutarlılığını izler; donma veya kopma durumunda fanları güvenli üç adımlı yöntemle BIOS Auto moduna devreder.

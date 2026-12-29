@@ -3,7 +3,7 @@ use crate::lab;
 use std::time::{Duration, Instant};
 impl AppWindow {
     pub(super) fn lab_action(&mut self, id: usize) {
-        if self.state.busy || (self.state.demo_mode && !matches!(id, 0..=4 | 9 | 11)) {
+        if self.state.busy || (self.state.demo_mode && !matches!(id, 0..=4 | 9 | 11 | 28)) {
             return;
         }
         let s = &mut self.state;
@@ -13,6 +13,10 @@ impl AppWindow {
                 0..=5 => {
                     self.tools.action(id, s);
                     s.switches[id] = self.tools.enabled(id);
+                }
+                28 => {
+                    self.tools.action(6, s);
+                    s.switches[6] = self.tools.enabled(6);
                 }
                 6 => self.recorder.report(s),
                 7 | 8 => {

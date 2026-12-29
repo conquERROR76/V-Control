@@ -16,6 +16,7 @@ mod gpu_procs;
 mod l10n;
 mod lid_guard;
 mod overlay;
+mod webcam_mirror;
 
 use crate::state::AppState;
 use crate::win_util::{self, PowerSource};
@@ -26,6 +27,7 @@ pub struct Tools {
     overlay: overlay::OverlayController,
     auto: automation::AutomationState,
     lid: lid_guard::LidGuard,
+    webcam: webcam_mirror::WebcamMirror,
 }
 
 impl Drop for Tools {
@@ -33,6 +35,7 @@ impl Drop for Tools {
         self.overlay.stop();
         self.auto.restore_all();
         self.lid.restore_and_disarm();
+        self.webcam.restore_silent();
     }
 }
 
@@ -74,6 +77,7 @@ impl Tools {
                 }
                 self.lid.toggle(state);
             }
+            6 => self.webcam.toggle(state),
             _ => {}
         }
     }
@@ -83,6 +87,7 @@ impl Tools {
         self.overlay.stop();
         self.auto.restore_all();
         self.lid.restore_and_disarm();
+        self.webcam.restore_silent();
     }
 
     /// Returns whether toggleable feature `id` is currently enabled.
@@ -92,6 +97,7 @@ impl Tools {
             3 => self.auto.hz_enabled(),
             4 => self.auto.boost_enabled(),
             5 => self.lid.is_enabled(),
+            6 => self.webcam.is_enabled(),
             _ => false,
         }
     }

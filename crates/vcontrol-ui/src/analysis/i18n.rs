@@ -1,5 +1,7 @@
-//! Five-language localization for the Hall Diagnostic Center & Technical Service Report
-//! (Türkçe, English, Deutsch, Русский, العربية).
+//! Twelve-language localization for the Hall Diagnostic Center & Technical Service Report.
+
+#[path = "i18n_extra.rs"]
+mod extra;
 
 use crate::i18n::Lang;
 
@@ -145,6 +147,13 @@ pub fn strings(lang: Lang) -> &'static ReportStrings {
         Lang::De => &DE,
         Lang::Ru => &RU,
         Lang::Ar => &AR,
+        Lang::Sl => &extra::SL,
+        Lang::Es => &extra::ES,
+        Lang::Zh => &extra::ZH,
+        Lang::Pt => &extra::PT,
+        Lang::PtBr => &extra::PT_BR,
+        Lang::Fr => &extra::FR,
+        Lang::Hi => &extra::HI,
     }
 }
 
@@ -153,307 +162,538 @@ pub fn is_rtl(lang: Lang) -> bool {
 }
 
 pub fn severity_label(lang: Lang, sev: Severity) -> &'static str {
-    match (lang, sev) {
-        (Lang::Tr, Severity::Ok) => "Normal",
-        (Lang::Tr, Severity::Info) => "Bilgi",
-        (Lang::Tr, Severity::Warning) => "Uyarı",
-        (Lang::Tr, Severity::Critical) => "Kritik",
-
-        (Lang::En, Severity::Ok) => "Normal",
-        (Lang::En, Severity::Info) => "Info",
-        (Lang::En, Severity::Warning) => "Warning",
-        (Lang::En, Severity::Critical) => "Critical",
-
-        (Lang::De, Severity::Ok) => "Normal",
-        (Lang::De, Severity::Info) => "Info",
-        (Lang::De, Severity::Warning) => "Warnung",
-        (Lang::De, Severity::Critical) => "Kritisch",
-
-        (Lang::Ru, Severity::Ok) => "Норма",
-        (Lang::Ru, Severity::Info) => "Инфо",
-        (Lang::Ru, Severity::Warning) => "Внимание",
-        (Lang::Ru, Severity::Critical) => "Критично",
-
-        (Lang::Ar, Severity::Ok) => "طبيعي",
-        (Lang::Ar, Severity::Info) => "معلومة",
-        (Lang::Ar, Severity::Warning) => "تحذير",
-        (Lang::Ar, Severity::Critical) => "حرج",
+    match sev {
+        Severity::Ok => lang.pick([
+            "Normal", "Normal", "Normal", "Норма", "طبيعي", "Normalno", "Normal", "正常",
+            "Normal", "Normal", "Normal", "सामान्य",
+        ]),
+        Severity::Info => lang.pick([
+            "Bilgi", "Info", "Info", "Инфо", "معلومة", "Info", "Info", "信息", "Info", "Info",
+            "Info", "जानकारी",
+        ]),
+        Severity::Warning => lang.pick([
+            "Uyarı", "Warning", "Warnung", "Внимание", "تحذير", "Opozorilo", "Aviso", "警告",
+            "Aviso", "Aviso", "Alerte", "चेतावनी",
+        ]),
+        Severity::Critical => lang.pick([
+            "Kritik", "Critical", "Kritisch", "Критично", "حرج", "Kritično", "Crítico", "严重",
+            "Crítico", "Crítico", "Critique", "गंभीर",
+        ]),
     }
 }
 
 pub fn verdict_title(lang: Lang, v: OverallVerdict) -> &'static str {
-    match (lang, v) {
-        (Lang::Tr, OverallVerdict::Healthy) => "Anomali Saptanmadı — Sistem Stabil",
-        (Lang::Tr, OverallVerdict::HallSensorFaultSuspected) => {
-            "Hall Sensörü / Kapak Anahtarı Arızası Şüphesi"
-        }
-        (Lang::Tr, OverallVerdict::GpuTdrDisplay4101) => {
-            "GPU Sürücü Sıfırlaması (Display 4101) Tespit Edildi"
-        }
-        (Lang::Tr, OverallVerdict::ThermalThrottlingDetected) => {
-            "Termal Kısma ve CPU Frekans Düşüşü Tespit Edildi"
-        }
-        (Lang::Tr, OverallVerdict::FanHardwareDeviation) => {
-            "Fan Sapması / Soğutma Dengesizliği Tespit Edildi"
-        }
-        (Lang::Tr, OverallVerdict::PowerInterruptionDetected) => {
-            "Beklenmeyen Güç Kesintisi / Kapanma Kaydı"
-        }
-        (Lang::Tr, OverallVerdict::MixedAnomalies) => {
-            "Çoklu Donanım / Sistem Anomalisi Tespit Edildi"
-        }
-
-        (Lang::En, OverallVerdict::Healthy) => "No Anomalies Detected — System Stable",
-        (Lang::En, OverallVerdict::HallSensorFaultSuspected) => {
-            "Hall Sensor / Lid Switch Fault Suspected"
-        }
-        (Lang::En, OverallVerdict::GpuTdrDisplay4101) => "GPU Driver Reset (Display 4101) Detected",
-        (Lang::En, OverallVerdict::ThermalThrottlingDetected) => {
-            "Thermal Throttling & CPU Clock Drop Detected"
-        }
-        (Lang::En, OverallVerdict::FanHardwareDeviation) => {
-            "Fan Deviation / Cooling Imbalance Detected"
-        }
-        (Lang::En, OverallVerdict::PowerInterruptionDetected) => {
-            "Unexpected Power Interruption / Shutdown Logged"
-        }
-        (Lang::En, OverallVerdict::MixedAnomalies) => {
-            "Multiple Hardware / System Anomalies Detected"
-        }
-
-        (Lang::De, OverallVerdict::Healthy) => "Keine Auffälligkeiten — System stabil",
-        (Lang::De, OverallVerdict::HallSensorFaultSuspected) => {
-            "Verdacht auf Hall-Sensor- / Deckelschalter-Defekt"
-        }
-        (Lang::De, OverallVerdict::GpuTdrDisplay4101) => "GPU-Treiber-Reset (Display 4101) erkannt",
-        (Lang::De, OverallVerdict::ThermalThrottlingDetected) => {
-            "Thermisches Throttling & CPU-Taktabfall erkannt"
-        }
-        (Lang::De, OverallVerdict::FanHardwareDeviation) => {
-            "Lüfterabweichung / Kühlungsungleichgewicht erkannt"
-        }
-        (Lang::De, OverallVerdict::PowerInterruptionDetected) => {
-            "Unerwartete Stromunterbrechung / Abschaltung erkannt"
-        }
-        (Lang::De, OverallVerdict::MixedAnomalies) => "Mehrere Hardware- / Systemanomalien erkannt",
-
-        (Lang::Ru, OverallVerdict::Healthy) => "Аномалии не обнаружены — система стабильна",
-        (Lang::Ru, OverallVerdict::HallSensorFaultSuspected) => {
-            "Подозрение на сбой датчика Холла / крышки"
-        }
-        (Lang::Ru, OverallVerdict::GpuTdrDisplay4101) => {
-            "Обнаружен сброс драйвера GPU (Display 4101)"
-        }
-        (Lang::Ru, OverallVerdict::ThermalThrottlingDetected) => {
-            "Обнаружен троттлинг и падение частоты ЦП"
-        }
-        (Lang::Ru, OverallVerdict::FanHardwareDeviation) => {
-            "Обнаружено отклонение / дисбаланс вентиляторов"
-        }
-        (Lang::Ru, OverallVerdict::PowerInterruptionDetected) => {
-            "Зафиксировано внезапное отключение питания"
-        }
-        (Lang::Ru, OverallVerdict::MixedAnomalies) => {
-            "Обнаружено несколько аппаратных/системных аномалий"
-        }
-
-        (Lang::Ar, OverallVerdict::Healthy) => "لم يتم رصد أعطال — النظام مستقر",
-        (Lang::Ar, OverallVerdict::HallSensorFaultSuspected) => {
-            "اشتباه في عطل حساس هول / مفتاح الغطاء"
-        }
-        (Lang::Ar, OverallVerdict::GpuTdrDisplay4101) => {
-            "تم رصد إعادة تعيين تعريف الرسوميات (Display 4101)"
-        }
-        (Lang::Ar, OverallVerdict::ThermalThrottlingDetected) => {
-            "تم رصد اختناق حراري وانخفاض تردد المعالج"
-        }
-        (Lang::Ar, OverallVerdict::FanHardwareDeviation) => "تم رصد انحراف أو عدم توازن في المراوح",
-        (Lang::Ar, OverallVerdict::PowerInterruptionDetected) => {
-            "تم تسجيل انقطاع مفاجئ للطاقة / إيقاف غير متوقع"
-        }
-        (Lang::Ar, OverallVerdict::MixedAnomalies) => "تم رصد عدة أعطال في العتاد / النظام",
+    match v {
+        OverallVerdict::Healthy => lang.pick([
+            "Anomali Saptanmadı — Sistem Stabil",
+            "No Anomalies Detected — System Stable",
+            "Keine Auffälligkeiten — System stabil",
+            "Аномалии не обнаружены — система стабильна",
+            "لم يتم رصد أعطال — النظام مستقر",
+            "Brez zaznanih anomalij — sistem je stabilen",
+            "Sin anomalías detectadas — sistema estable",
+            "未检测到异常 — 系统稳定",
+            "Sem anomalias detetadas — sistema estável",
+            "Nenhuma anomalia detectada — sistema estável",
+            "Aucune anomalie détectée — système stable",
+            "कोई विसंगति नहीं मिली — सिस्टम स्थिर है",
+        ]),
+        OverallVerdict::HallSensorFaultSuspected => lang.pick([
+            "Hall Sensörü / Kapak Anahtarı Arızası Şüphesi",
+            "Hall Sensor / Lid Switch Fault Suspected",
+            "Verdacht auf Hall-Sensor- / Deckelschalter-Defekt",
+            "Подозрение на сбой датчика Холла / крышки",
+            "اشتباه في عطل حساس هول / مفتاح الغطاء",
+            "Sum na okvaro senzorja Hall / stikala pokrova",
+            "Sospecha de fallo del sensor Hall / tapa",
+            "疑似霍尔传感器 / 合盖开关故障",
+            "Suspeita de avaria do sensor Hall / tampa",
+            "Suspeita de defeito no sensor Hall / tampa",
+            "Suspicion de panne du capteur Hall / capot",
+            "हॉल सेंसर / लिड स्विच खराबी की आशंका",
+        ]),
+        OverallVerdict::GpuTdrDisplay4101 => lang.pick([
+            "GPU Sürücü Sıfırlaması (Display 4101) Tespit Edildi",
+            "GPU Driver Reset (Display 4101) Detected",
+            "GPU-Treiber-Reset (Display 4101) erkannt",
+            "Обнаружен сброс драйвера GPU (Display 4101)",
+            "تم رصد إعادة تعيين تعريف الرسوميات (Display 4101)",
+            "Zaznan ponovni zagon gonilnika GPU (Display 4101)",
+            "Reinicio del controlador GPU (Display 4101) detectado",
+            "检测到 GPU 驱动重置 (Display 4101)",
+            "Reinício do controlador GPU (Display 4101) detetado",
+            "Reinício do driver de GPU (Display 4101) detectado",
+            "Réinitialisation du pilote GPU (Display 4101) détectée",
+            "GPU ड्राइवर रीसेट (Display 4101) पाया गया",
+        ]),
+        OverallVerdict::ThermalThrottlingDetected => lang.pick([
+            "Termal Kısma ve CPU Frekans Düşüşü Tespit Edildi",
+            "Thermal Throttling & CPU Clock Drop Detected",
+            "Thermisches Throttling & CPU-Taktabfall erkannt",
+            "Обнаружен троттлинг и падение частоты ЦП",
+            "تم رصد اختناق حراري وانخفاض تردد المعالج",
+            "Zaznano toplotno dušenje in padec takta CPU",
+            "Throttling térmico y caída de frecuencia CPU detectados",
+            "检测到过热降频与 CPU 频率下降",
+            "Throttling térmico e queda de frequência CPU detetados",
+            "Throttling térmico e queda de clock da CPU detectados",
+            "Bridage thermique et chute de fréquence CPU détectés",
+            "थर्मल थ्रॉटलिंग और CPU क्लॉक गिरावट पाई गई",
+        ]),
+        OverallVerdict::FanHardwareDeviation => lang.pick([
+            "Fan Sapması / Soğutma Dengesizliği Tespit Edildi",
+            "Fan Deviation / Cooling Imbalance Detected",
+            "Lüfterabweichung / Kühlungsungleichgewicht erkannt",
+            "Обнаружено отклонение / дисбаланс вентиляторов",
+            "تم رصد انحراف أو عدم توازن في المراوح",
+            "Zaznano odstopanje ventilatorjev / neravnovesje hlajenja",
+            "Desviación de ventiladores / desequilibrio térmico detectado",
+            "检测到风扇偏差 / 散热失衡",
+            "Desvio das ventoinhas / desequilíbrio térmico detetado",
+            "Desvio de ventoinha / desequilíbrio térmico detectado",
+            "Écart des ventilateurs / déséquilibre thermique détecté",
+            "फ़ैन विचलन / कूलिंग असंतुलन पाया गया",
+        ]),
+        OverallVerdict::PowerInterruptionDetected => lang.pick([
+            "Beklenmeyen Güç Kesintisi / Kapanma Kaydı",
+            "Unexpected Power Interruption / Shutdown Logged",
+            "Unerwartete Stromunterbrechung / Abschaltung erkannt",
+            "Зафиксировано внезапное отключение питания",
+            "تم تسجيل انقطاع مفاجئ للطاقة / إيقاف غير متوقع",
+            "Zabeležen nepričakovan izpad napajanja / izklop",
+            "Corte inesperado de energía / apagado registrado",
+            "记录到意外断电 / 关机事件",
+            "Corte inesperado de energia / encerramento registado",
+            "Queda inesperada de energia / desligamento registrado",
+            "Coupure d’alimentation / arrêt inattendu enregistré",
+            "अचानक पावर कट / शटडाउन दर्ज हुआ",
+        ]),
+        OverallVerdict::MixedAnomalies => lang.pick([
+            "Çoklu Donanım / Sistem Anomalisi Tespit Edildi",
+            "Multiple Hardware / System Anomalies Detected",
+            "Mehrere Hardware- / Systemanomalien erkannt",
+            "Обнаружено несколько аппаратных/системных аномалий",
+            "تم رصد عدة أعطال في العتاد / النظام",
+            "Zaznanih je več strojnih / sistemskih anomalij",
+            "Se detectaron múltiples anomalías de hardware / sistema",
+            "检测到多项硬件 / 系统异常",
+            "Foram detetadas várias anomalias de hardware / sistema",
+            "Múltiplas anomalias de hardware / sistema detectadas",
+            "Plusieurs anomalies matérielles / système détectées",
+            "कई हार्डवेयर / सिस्टम विसंगतियाँ पाई गईं",
+        ]),
     }
 }
 
 pub fn verdict_guidance(lang: Lang, v: OverallVerdict) -> &'static str {
-    match (lang, v) {
-        (Lang::Tr, OverallVerdict::Healthy) => "Geçmiş Hall CSV kayıtları, Windows olay günlüğü, sıcaklık/GHz eğrisi ve fan dengesi normal sınırlarda. Düzenli gözlem için kara kutu kaydı aktif tutulabilir.",
-        (Lang::Tr, OverallVerdict::HallSensorFaultSuspected) => "Kapak açıkken kapak kapanma/uyku veya ekran kararması eşleşmeleri saptandı. Yetkili serviste Hall sensör kartı, kablo bağlantısı ve anakart sensör hattı (özellikle yüksek sıcaklık altında) incelenmelidir.",
-        (Lang::Tr, OverallVerdict::GpuTdrDisplay4101) => "Windows Sistem günlüğünde Display 4101 (GPU sürücü yanıt vermedi ve kurtarıldı) kaydı mevcut. Hall sensöründen önce GPU sürücüsü temiz kurulum (DDU), VRAM sıcaklığı ve güç profili doğrulanmalıdır.",
-        (Lang::Tr, OverallVerdict::ThermalThrottlingDetected) => "Yüksek sıcaklık altında belirgin CPU frekans düşüşü veya termal kısma saptandı. Termal macun, soğutma bloğu teması ve hava kanalları teknik serviste kontrol edilmelidir.",
-        (Lang::Tr, OverallVerdict::FanHardwareDeviation) => "Fan devrinde dengesizlik, sıcaklık altında durma (0 RPM) veya hedef eğriden sapma gözlendi. Fan rulmanı, PWM hattı ve soğutma modülü kontrol edilmelidir.",
-        (Lang::Tr, OverallVerdict::PowerInterruptionDetected) => "Beklenmeyen güç kesintisi (Kernel-Power 41 / EventLog 6008) saptandı. Kesinti öncesi 5 dakikalık kara kutu arşivindeki sıcaklık ve frekans verileriyle birlikte adaptör ve anakart güç hattı incelenmelidir.",
-        (Lang::Tr, OverallVerdict::MixedAnomalies) => "Birden fazla alt sistemde (Hall/uyku, Display 4101, termal kısma veya fan sapması) eşzamanlı bulgular var. Aşağıdaki eşleştirme tablosu ve PDF teknik servis raporuyla kapsamlı servis incelemesi önerilir.",
-
-        (Lang::En, OverallVerdict::Healthy) => "Past Hall CSV sessions, Windows Event Log, temperature/GHz curves, and fan balance are within normal limits. Keep the black-box recorder active for ongoing monitoring.",
-        (Lang::En, OverallVerdict::HallSensorFaultSuspected) => "Lid-closure/sleep or display-blackout correlations were recorded while in operation. Have authorized service inspect the Hall sensor board, ribbon cable, and thermal proximity on the motherboard.",
-        (Lang::En, OverallVerdict::GpuTdrDisplay4101) => "Windows System Log contains Display 4101 (GPU driver TDR recovery) events. Verify clean GPU driver installation, VRAM/GPU temperatures, and power delivery before replacing Hall hardware.",
-        (Lang::En, OverallVerdict::ThermalThrottlingDetected) => "Significant CPU frequency drops or thermal throttling occurred under elevated temperatures. Inspect thermal paste, heatsink contact, and airflow vents at technical service.",
-        (Lang::En, OverallVerdict::FanHardwareDeviation) => "Fan RPM imbalance, stall under heat (0 RPM), or deviation from expected target curve was detected. Inspect fan bearings, PWM connector, and cooling assembly.",
-        (Lang::En, OverallVerdict::PowerInterruptionDetected) => "Unexpected power loss (Kernel-Power 41 / EventLog 6008) was logged. Review the pre-interruption 5-minute black-box archive alongside AC adapter and motherboard power rails.",
-        (Lang::En, OverallVerdict::MixedAnomalies) => "Findings span multiple subsystems (Hall/sleep, Display 4101, thermal throttling, or fan deviation). Provide this anonymized HTML/PDF technical service report for full diagnostics.",
-
-        (Lang::De, OverallVerdict::Healthy) => "Hall-CSV-Protokolle, Windows-Ereignisprotokoll, Temperatur-/GHz-Verlauf und Lüfterbalance liegen im Normalbereich.",
-        (Lang::De, OverallVerdict::HallSensorFaultSuspected) => "Deckel-/Ruhezustand- oder Bildschirmabschaltungen wurden korreliert erkannt. Hall-Sensorplatine, Flachbandkabel und Wärmeeinfluss im Service prüfen lassen.",
-        (Lang::De, OverallVerdict::GpuTdrDisplay4101) => "Display-4101-Ereignisse (GPU-Treiber-Reset) im Windows-Systemprotokoll gefunden. Vor einem Hall-Tausch GPU-Treiber, GPU-Temperaturen und Stromversorgung prüfen.",
-        (Lang::De, OverallVerdict::ThermalThrottlingDetected) => "Deutlicher CPU-Taktabfall bzw. thermisches Throttling bei hoher Temperatur erkannt. Wärmeleitpaste, Kühlkörper und Luftwege prüfen.",
-        (Lang::De, OverallVerdict::FanHardwareDeviation) => "Lüfterungleichgewicht, Stillstand unter Last (0 RPM) oder Abweichung von der Sollkurve erkannt. Lüfterlager und PWM-Ansteuerung prüfen.",
-        (Lang::De, OverallVerdict::PowerInterruptionDetected) => "Unerwarteter Stromverlust (Kernel-Power 41 / EventLog 6008) protokolliert. 5-Minuten-Blackbox-Archiv vor dem Ausfall mit Netzteil und Stromversorgung prüfen.",
-        (Lang::De, OverallVerdict::MixedAnomalies) => "Mehrere Teilsysteme zeigen Auffälligkeiten. Diesen anonymisierten technischen Servicebericht (HTML/PDF) für eine vollständige Prüfung verwenden.",
-
-        (Lang::Ru, OverallVerdict::Healthy) => "История Hall CSV, журнал событий Windows, температуры/частоты ЦП и баланс вентиляторов в норме.",
-        (Lang::Ru, OverallVerdict::HallSensorFaultSuspected) => "Зафиксированы совпадения закрытия крышки/сна или погасания экрана. Рекомендуется проверить плату датчика Холла, шлейф и нагрев зоны датчика в сервисе.",
-        (Lang::Ru, OverallVerdict::GpuTdrDisplay4101) => "В журнале Windows обнаружены события Display 4101 (сброс видеодрайвера). Проверьте драйвер GPU, температуры и питание до замены датчика Холла.",
-        (Lang::Ru, OverallVerdict::ThermalThrottlingDetected) => "Выявлено существенное снижение частоты ЦП или термотроттлинг при высокой температуре. Проверьте термопасту, прижим радиатора и систему охлаждения.",
-        (Lang::Ru, OverallVerdict::FanHardwareDeviation) => "Обнаружен дисбаланс оборотов, остановка вентилятора под нагревом или отклонение от целевой кривой. Проверьте вентиляторы и управление PWM.",
-        (Lang::Ru, OverallVerdict::PowerInterruptionDetected) => "Зафиксировано аварийное отключение питания (Kernel-Power 41 / EventLog 6008). Изучите 5-минутный архив чёрного ящика перед сбоем и цепи питания.",
-        (Lang::Ru, OverallVerdict::MixedAnomalies) => "Выявлены отклонения сразу в нескольких подсистемах. Передайте этот анонимный технический отчёт (HTML/PDF) в сервисный центр.",
-
-        (Lang::Ar, OverallVerdict::Healthy) => "سجلات Hall CSV وسجل أحداث Windows ومنحنيات الحرارة والتردد وتوازن المراوح ضمن الحدود الطبيعية.",
-        (Lang::Ar, OverallVerdict::HallSensorFaultSuspected) => "تم رصد ارتباط بين إغلاق الغطاء/السكون أو انطفاء الشاشة. يُنصح بفحص لوحة حساس هول والكابل وتأثير الحرارة في مركز الصيانة.",
-        (Lang::Ar, OverallVerdict::GpuTdrDisplay4101) => "يحتوي سجل النظام على أحداث Display 4101 (إعادة تعيين تعريف الرسوميات). تحقق من تعريف الرسوميات وحرارة GPU قبل استبدال حساس هول.",
-        (Lang::Ar, OverallVerdict::ThermalThrottlingDetected) => "تم رصد انخفاض ملحوظ في تردد المعالج أو اختناق حراري. يُنصح بفحص المعجون الحراري وتلامس المشتت وممرات الهواء.",
-        (Lang::Ar, OverallVerdict::FanHardwareDeviation) => "تم رصد عدم توازن في سرعة المراوح أو توقف تحت الحرارة أو انحراف عن المنحنى المتوقع. افحص المراوح وخط PWM.",
-        (Lang::Ar, OverallVerdict::PowerInterruptionDetected) => "تم تسجيل انقطاع طاقة مفاجئ (Kernel-Power 41 / EventLog 6008). راجع أرشيف الصندوق الأسود لآخر 5 دقائق قبل الانقطاع مع الشاحن ودائرة الطاقة.",
-        (Lang::Ar, OverallVerdict::MixedAnomalies) => "توجد مؤشرات في عدة أنظمة فرعية معًا. يُنصح بتقديم هذا التقرير الفني المجهّل (HTML/PDF) للفحص الشامل.",
+    match v {
+        OverallVerdict::Healthy => lang.pick([
+            "Geçmiş Hall CSV kayıtları, Windows olay günlüğü, sıcaklık/GHz eğrisi ve fan dengesi normal sınırlarda. Düzenli gözlem için kara kutu kaydı aktif tutulabilir.",
+            "Past Hall CSV sessions, Windows Event Log, temperature/GHz curves, and fan balance are within normal limits. Keep the black-box recorder active for ongoing monitoring.",
+            "Hall-CSV-Protokolle, Windows-Ereignisprotokoll, Temperatur-/GHz-Verlauf und Lüfterbalance liegen im Normalbereich.",
+            "История Hall CSV, журнал событий Windows, температуры/частоты ЦП и баланс вентиляторов в норме.",
+            "سجلات Hall CSV وسجل أحداث Windows ومنحنيات الحرارة والتردد وتوازن المراوح ضمن الحدود الطبيعية.",
+            "Pretekle Hall CSV seje, dnevnik Windows, temperature/GHz in ravnovesje ventilatorjev so v mejah normale.",
+            "Las sesiones Hall CSV, el registro de Windows, temperaturas/GHz y el equilibrio de ventiladores están normales.",
+            "历史霍尔 CSV 记录、Windows 事件日志、温度/GHz 曲线及风扇平衡均处于正常范围。",
+            "As sessões Hall CSV, o registo Windows, temperaturas/GHz e o equilíbrio das ventoinhas estão normais.",
+            "As sessões Hall CSV, o log do Windows, temperaturas/GHz e o equilíbrio das ventoinhas estão normais.",
+            "Les sessions Hall CSV, le journal Windows, les courbes température/GHz et l’équilibre des ventilateurs sont normaux.",
+            "हॉल CSV सत्र, Windows लॉग, तापमान/GHz वक्र और फ़ैन संतुलन सामान्य सीमा में हैं।",
+        ]),
+        OverallVerdict::HallSensorFaultSuspected => lang.pick([
+            "Kapak açıkken kapak kapanma/uyku veya ekran kararması eşleşmeleri saptandı. Yetkili serviste Hall sensör kartı, kablo bağlantısı ve anakart sensör hattı (özellikle yüksek sıcaklık altında) incelenmelidir.",
+            "Lid-closure/sleep or display-blackout correlations were recorded while in operation. Have authorized service inspect the Hall sensor board, ribbon cable, and thermal proximity on the motherboard.",
+            "Deckel-/Ruhezustand- oder Bildschirmabschaltungen wurden korreliert erkannt. Hall-Sensorplatine, Flachbandkabel und Wärmeeinfluss im Service prüfen lassen.",
+            "Зафиксированы совпадения закрытия крышки/сна или погасания экрана. Рекомендуется проверить плату датчика Холла, шлейф и нагрев зоны датчика в сервисе.",
+            "تم رصد ارتباط بين إغلاق الغطاء/السكون أو انطفاء الشاشة. يُنصح بفحص لوحة حساس هول والكابل وتأثير الحرارة في مركز الصيانة.",
+            "Zaznana so bila ujemanja zaprtja pokrova/spanja ali zatemnitve zaslona. Pooblaščeni servis naj pregleda Hall ploščico in kabel.",
+            "Se registraron correlaciones de cierre de tapa/suspensión o apagado de pantalla. Solicita revisión del sensor Hall y cable en servicio técnico.",
+            "运行期间检测到合盖/睡眠或黑屏关联事件，建议前往售后检查霍尔传感器小板、排线及主板受热区域。",
+            "Foram registadas correlações de fecho da tampa/suspensão ou ecrã apagado. Solicite inspeção do sensor Hall na assistência.",
+            "Foram registradas correlações de fechamento da tampa/suspensão ou tela apagada. Solicite inspeção do sensor Hall na assistência.",
+            "Des corrélations fermeture capot/veille ou écran noir ont été relevées. Faites contrôler la carte capteur Hall et la nappe en SAV.",
+            "उपयोग के दौरान लिड बंद/स्लीप या स्क्रीन ब्लैकआउट सहसंबंध मिले। अधिकृत सेवा केंद्र में हॉल सेंसर बोर्ड और केबल की जाँच कराएँ।",
+        ]),
+        OverallVerdict::GpuTdrDisplay4101 => lang.pick([
+            "Windows Sistem günlüğünde Display 4101 (GPU sürücü yanıt vermedi ve kurtarıldı) kaydı mevcut. Hall sensöründen önce GPU sürücüsü temiz kurulum (DDU), VRAM sıcaklığı ve güç profili doğrulanmalıdır.",
+            "Windows System Log contains Display 4101 (GPU driver TDR recovery) events. Verify clean GPU driver installation, VRAM/GPU temperatures, and power delivery before replacing Hall hardware.",
+            "Display-4101-Ereignisse (GPU-Treiber-Reset) im Windows-Systemprotokoll gefunden. Vor einem Hall-Tausch GPU-Treiber, GPU-Temperaturen und Stromversorgung prüfen.",
+            "В журнале Windows обнаружены события Display 4101 (сброс видеодрайвера). Проверьте драйвер GPU, температуры и питание до замены датчика Холла.",
+            "يحتوي سجل النظام على أحداث Display 4101 (إعادة تعيين تعريف الرسوميات). تحقق من تعريف الرسوميات وحرارة GPU قبل استبدال حساس هول.",
+            "Dnevnik Windows vsebuje dogodke Display 4101 (ponastavitev gonilnika GPU). Pred menjavo Hall senzorja preverite gonilnik in temperature GPU.",
+            "El registro contiene eventos Display 4101 (reinicio del controlador GPU). Verifica una instalación limpia del controlador y temperaturas antes de cambiar hardware Hall.",
+            "Windows 日志存在 Display 4101（显卡驱动重置）事件。更换霍尔硬件前，请先彻底重装显卡驱动并检查 GPU/显存温度。",
+            "O registo contém eventos Display 4101 (reinício do controlador GPU). Verifique o controlador e temperaturas antes de substituir o sensor Hall.",
+            "O log contém eventos Display 4101 (reinício do driver GPU). Verifique driver limpo e temperaturas antes de trocar o sensor Hall.",
+            "Le journal contient des événements Display 4101 (TDR GPU). Vérifiez une installation propre du pilote et les températures avant de remplacer le capteur Hall.",
+            "Windows लॉग में Display 4101 (GPU ड्राइवर रीसेट) मिला। हॉल हार्डवेयर बदलने से पहले GPU ड्राइवर और तापमान सत्यापित करें।",
+        ]),
+        OverallVerdict::ThermalThrottlingDetected => lang.pick([
+            "Yüksek sıcaklık altında belirgin CPU frekans düşüşü veya termal kısma saptandı. Termal macun, soğutma bloğu teması ve hava kanalları teknik serviste kontrol edilmelidir.",
+            "Significant CPU frequency drops or thermal throttling occurred under elevated temperatures. Inspect thermal paste, heatsink contact, and airflow vents at technical service.",
+            "Deutlicher CPU-Taktabfall bzw. thermisches Throttling bei hoher Temperatur erkannt. Wärmeleitpaste, Kühlkörper und Luftwege prüfen.",
+            "Выявлено существенное снижение частоты ЦП или термотроттлинг при высокой температуре. Проверьте термопасту, прижим радиатора и систему охлаждения.",
+            "تم رصد انخفاض ملحوظ في تردد المعالج أو اختناق حراري. يُنصح بفحص المعجون الحراري وتلامس المشتت وممرات الهواء.",
+            "Pri visokih temperaturah je prišlo do opaznega padca frekvence CPU. Preverite termalno pasto, hladilnik in prezračevalne reže.",
+            "Se detectaron caídas importantes de frecuencia CPU por alta temperatura. Revisa pasta térmica, disipador y ventilación.",
+            "高温下出现明显的 CPU 降频或热节流，建议检查导热硅脂、散热模组贴合度及风道。",
+            "Ocorreram quedas significativas de frequência da CPU sob alta temperatura. Verifique massa térmica, dissipador e entradas de ar.",
+            "Ocorreram quedas significativas de clock da CPU sob alta temperatura. Verifique pasta térmica, dissipador e saídas de ar.",
+            "Des chutes notables de fréquence CPU sous forte chaleur ont été détectées. Vérifiez pâte thermique, radiateur et aérations.",
+            "उच्च तापमान पर CPU क्लॉक में स्पष्ट गिरावट पाई गई। थर्मल पेस्ट, हीटसिंक संपर्क और एयर वेंट की जाँच कराएँ।",
+        ]),
+        OverallVerdict::FanHardwareDeviation => lang.pick([
+            "Fan devrinde dengesizlik, sıcaklık altında durma (0 RPM) veya hedef eğriden sapma gözlendi. Fan rulmanı, PWM hattı ve soğutma modülü kontrol edilmelidir.",
+            "Fan RPM imbalance, stall under heat (0 RPM), or deviation from expected target curve was detected. Inspect fan bearings, PWM connector, and cooling assembly.",
+            "Lüfterungleichgewicht, Stillstand unter Last (0 RPM) oder Abweichung von der Sollkurve erkannt. Lüfterlager und PWM-Ansteuerung prüfen.",
+            "Обнаружен дисбаланс оборотов, остановка вентилятора под нагревом или отклонение от целевой кривой. Проверьте вентиляторы и управление PWM.",
+            "تم رصد عدم توازن في سرعة المراوح أو توقف تحت الحرارة أو انحراف عن المنحنى المتوقع. افحص المراوح وخط PWM.",
+            "Zaznano je neravnovesje RPM, zastoj pri vročini (0 RPM) ali odstopanje od krivulje. Preglejte ležaje in PWM priključek.",
+            "Se detectó desequilibrio de RPM, parada en calor (0 RPM) o desviación de curva. Revisa ventiladores y conector PWM.",
+            "检测到风扇转速失衡、高温停转 (0 RPM) 或偏离目标曲线，建议检查风扇轴承、PWM 接口及散热组件。",
+            "Foi detetado desequilíbrio de RPM, paragem a quente (0 RPM) ou desvio da curva. Inspecione rolamentos e ligação PWM.",
+            "Foi detectado desequilíbrio de RPM, parada no calor (0 RPM) ou desvio da curva. Verifique rolamentos e conector PWM.",
+            "Déséquilibre RPM, arrêt à chaud (0 RPM) ou écart de courbe détecté. Contrôlez roulements, connecteur PWM et ventilation.",
+            "फ़ैन RPM असंतुलन, गर्मी में 0 RPM रुकावट या कर्व विचलन मिला। फ़ैन बेयरिंग और PWM कनेक्टर की जाँच कराएँ।",
+        ]),
+        OverallVerdict::PowerInterruptionDetected => lang.pick([
+            "Beklenmeyen güç kesintisi (Kernel-Power 41 / EventLog 6008) saptandı. Kesinti öncesi 5 dakikalık kara kutu arşivindeki sıcaklık ve frekans verileriyle birlikte adaptör ve anakart güç hattı incelenmelidir.",
+            "Unexpected power loss (Kernel-Power 41 / EventLog 6008) was logged. Review the pre-interruption 5-minute black-box archive alongside AC adapter and motherboard power rails.",
+            "Unerwarteter Stromverlust (Kernel-Power 41 / EventLog 6008) protokolliert. 5-Minuten-Blackbox-Archiv vor dem Ausfall mit Netzteil und Stromversorgung prüfen.",
+            "Зафиксировано аварийное отключение питания (Kernel-Power 41 / EventLog 6008). Изучите 5-минутный архив чёрного ящика перед сбоем и цепи питания.",
+            "تم تسجيل انقطاع طاقة مفاجئ (Kernel-Power 41 / EventLog 6008). راجع أرشيف الصندوق الأسود لآخر 5 دقائق قبل الانقطاع مع الشاحن ودائرة الطاقة.",
+            "Zabeležen je nepričakovan izpad napajanja (Kernel-Power 41 / EventLog 6008). Preglejte 5-minutni arhiv črne skrinjice, napajalnik in napajalni del plošče.",
+            "Se registró pérdida inesperada de energía (Kernel-Power 41 / EventLog 6008). Revisa el archivo de caja negra de 5 min, adaptador y placa.",
+            "记录到异常断电 (Kernel-Power 41 / EventLog 6008)。请结合断电前 5 分钟黑匣子归档检查适配器及主板供电。",
+            "Foi registada perda inesperada de energia (Kernel-Power 41 / EventLog 6008). Analise o arquivo de 5 min, adaptador e alimentação da placa.",
+            "Foi registrada perda inesperada de energia (Kernel-Power 41 / EventLog 6008). Analise o arquivo de 5 min, carregador e alimentação da placa.",
+            "Coupure d’alimentation imprévue (Kernel-Power 41 / EventLog 6008) enregistrée. Examinez l’archive 5 min, l’adaptateur et l’alimentation carte mère.",
+            "अचानक पावर लॉस (Kernel-Power 41 / EventLog 6008) दर्ज हुआ। कट से पहले के 5-मिनट ब्लैक-बॉक्स आर्काइव के साथ एडाप्टर व मदरबोर्ड पावर की जाँच करें।",
+        ]),
+        OverallVerdict::MixedAnomalies => lang.pick([
+            "Birden fazla alt sistemde (Hall/uyku, Display 4101, termal kısma veya fan sapması) eşzamanlı bulgular var. Aşağıdaki eşleştirme tablosu ve PDF teknik servis raporuyla kapsamlı servis incelemesi önerilir.",
+            "Findings span multiple subsystems (Hall/sleep, Display 4101, thermal throttling, or fan deviation). Provide this anonymized HTML/PDF technical service report for full diagnostics.",
+            "Mehrere Teilsysteme zeigen Auffälligkeiten. Diesen anonymisierten technischen Servicebericht (HTML/PDF) für eine vollständige Prüfung verwenden.",
+            "Выявлены отклонения сразу в нескольких подсистемах. Передайте этот анонимный технический отчёт (HTML/PDF) в сервисный центр.",
+            "توجد مؤشرات في عدة أنظمة فرعية معًا. يُنصح بتقديم هذا التقرير الفني المجهّل (HTML/PDF) للفحص الشامل.",
+            "Ugotovitve zajemajo več podsistemov. Za celovit pregled predložite to anonimizirano HTML/PDF servisno poročilo.",
+            "Los hallazgos abarcan varios subsistemas. Entrega este informe técnico anonimizado (HTML/PDF) para un diagnóstico completo.",
+            "多个子系统同时出现异常，建议携带此脱敏 HTML/PDF 技术服务报告进行全面检测。",
+            "Os indícios abrangem vários subsistemas. Entregue este relatório técnico anonimizado (HTML/PDF) para diagnóstico completo.",
+            "Os achados abrangem vários subsistemas. Forneça este relatório técnico anonimizado (HTML/PDF) para diagnóstico completo.",
+            "Plusieurs sous-systèmes présentent des anomalies. Fournissez ce rapport technique anonymisé (HTML/PDF) pour un diagnostic complet.",
+            "कई उप-प्रणालियों में विसंगतियाँ पाई गईं। पूर्ण निदान हेतु यह अनाम HTML/PDF तकनीकी रिपोर्ट सेवा केंद्र को दें।",
+        ]),
     }
 }
 
 pub fn win_event_label(lang: Lang, kind: WinEventKind) -> &'static str {
-    match (lang, kind) {
-        (Lang::Tr, WinEventKind::DisplayTdr4101) => "Display 4101 (GPU Sürücü Kurtarma)",
-        (Lang::Tr, WinEventKind::SleepEnter) => "Uyku Moduna Geçiş (KP 42)",
-        (Lang::Tr, WinEventKind::SleepResume) => "Uykudan Uyanma (KP 107)",
-        (Lang::Tr, WinEventKind::ModernStandbyEnter) => "Modern Bekleme Giriş (KP 506)",
-        (Lang::Tr, WinEventKind::ModernStandbyExit) => "Modern Bekleme Çıkış (KP 507)",
-        (Lang::Tr, WinEventKind::WakeTroubleshooter) => "Uyanma Kaynağı (PT 1)",
-        (Lang::Tr, WinEventKind::UnexpectedPowerLoss41) => "Beklenmeyen Güç Kesintisi (KP 41)",
-        (Lang::Tr, WinEventKind::UnexpectedShutdown6008) => "Beklenmeyen Kapanma (6008)",
-        (Lang::Tr, WinEventKind::PlannedShutdown1074) => "Planlı Kapanma / Yeniden Başlatma (1074)",
-        (Lang::Tr, WinEventKind::CpuFirmwareThrottle37) => "Firmware CPU Hız Sınırı (37)",
-
-        (Lang::En, WinEventKind::DisplayTdr4101) => "Display 4101 (GPU Driver TDR)",
-        (Lang::En, WinEventKind::SleepEnter) => "Enter Sleep (KP 42)",
-        (Lang::En, WinEventKind::SleepResume) => "Resume from Sleep (KP 107)",
-        (Lang::En, WinEventKind::ModernStandbyEnter) => "Modern Standby Enter (KP 506)",
-        (Lang::En, WinEventKind::ModernStandbyExit) => "Modern Standby Exit (KP 507)",
-        (Lang::En, WinEventKind::WakeTroubleshooter) => "Wake Source (PT 1)",
-        (Lang::En, WinEventKind::UnexpectedPowerLoss41) => "Unexpected Power Loss (KP 41)",
-        (Lang::En, WinEventKind::UnexpectedShutdown6008) => "Unexpected Shutdown (6008)",
-        (Lang::En, WinEventKind::PlannedShutdown1074) => "Planned Shutdown / Restart (1074)",
-        (Lang::En, WinEventKind::CpuFirmwareThrottle37) => "Firmware CPU Speed Limit (37)",
-
-        (Lang::De, WinEventKind::DisplayTdr4101) => "Display 4101 (GPU-Treiber-TDR)",
-        (Lang::De, WinEventKind::SleepEnter) => "Energiesparmodus (KP 42)",
-        (Lang::De, WinEventKind::SleepResume) => "Aufwachen (KP 107)",
-        (Lang::De, WinEventKind::ModernStandbyEnter) => "Modern Standby Ein (KP 506)",
-        (Lang::De, WinEventKind::ModernStandbyExit) => "Modern Standby Aus (KP 507)",
-        (Lang::De, WinEventKind::WakeTroubleshooter) => "Aufwachquelle (PT 1)",
-        (Lang::De, WinEventKind::UnexpectedPowerLoss41) => "Unerwarteter Stromverlust (KP 41)",
-        (Lang::De, WinEventKind::UnexpectedShutdown6008) => "Unerwartetes Herunterfahren (6008)",
-        (Lang::De, WinEventKind::PlannedShutdown1074) => "Geplantes Herunterfahren (1074)",
-        (Lang::De, WinEventKind::CpuFirmwareThrottle37) => "Firmware-CPU-Drosselung (37)",
-
-        (Lang::Ru, WinEventKind::DisplayTdr4101) => "Display 4101 (Сброс драйвера GPU)",
-        (Lang::Ru, WinEventKind::SleepEnter) => "Переход в сон (KP 42)",
-        (Lang::Ru, WinEventKind::SleepResume) => "Выход из сна (KP 107)",
-        (Lang::Ru, WinEventKind::ModernStandbyEnter) => "Вход Modern Standby (KP 506)",
-        (Lang::Ru, WinEventKind::ModernStandbyExit) => "Выход Modern Standby (KP 507)",
-        (Lang::Ru, WinEventKind::WakeTroubleshooter) => "Источник пробуждения (PT 1)",
-        (Lang::Ru, WinEventKind::UnexpectedPowerLoss41) => "Аварийная потеря питания (KP 41)",
-        (Lang::Ru, WinEventKind::UnexpectedShutdown6008) => "Неожиданное завершение (6008)",
-        (Lang::Ru, WinEventKind::PlannedShutdown1074) => "Плановое выключение (1074)",
-        (Lang::Ru, WinEventKind::CpuFirmwareThrottle37) => "Ограничение частоты ЦП (37)",
-
-        (Lang::Ar, WinEventKind::DisplayTdr4101) => "Display 4101 (إعادة تعيين تعريف GPU)",
-        (Lang::Ar, WinEventKind::SleepEnter) => "دخول السكون (KP 42)",
-        (Lang::Ar, WinEventKind::SleepResume) => "الاستيقاظ من السكون (KP 107)",
-        (Lang::Ar, WinEventKind::ModernStandbyEnter) => "دخول الاستعداد الحديث (KP 506)",
-        (Lang::Ar, WinEventKind::ModernStandbyExit) => "خروج الاستعداد الحديث (KP 507)",
-        (Lang::Ar, WinEventKind::WakeTroubleshooter) => "مصدر الاستيقاظ (PT 1)",
-        (Lang::Ar, WinEventKind::UnexpectedPowerLoss41) => "فقدان طاقة مفاجئ (KP 41)",
-        (Lang::Ar, WinEventKind::UnexpectedShutdown6008) => "إيقاف غير متوقع (6008)",
-        (Lang::Ar, WinEventKind::PlannedShutdown1074) => "إيقاف مجدول / إعادة تشغيل (1074)",
-        (Lang::Ar, WinEventKind::CpuFirmwareThrottle37) => "تقييد تردد المعالج من Firmware (37)",
+    match kind {
+        WinEventKind::DisplayTdr4101 => lang.pick([
+            "Display 4101 (GPU Sürücü Kurtarma)",
+            "Display 4101 (GPU Driver TDR)",
+            "Display 4101 (GPU-Treiber-TDR)",
+            "Display 4101 (Сброс драйвера GPU)",
+            "Display 4101 (إعادة تعيين تعريف GPU)",
+            "Display 4101 (Obnovitev gonilnika GPU)",
+            "Display 4101 (Reinicio controlador GPU)",
+            "Display 4101（GPU 驱动重置）",
+            "Display 4101 (Reinício controlador GPU)",
+            "Display 4101 (Reinício driver GPU)",
+            "Display 4101 (TDR pilote GPU)",
+            "Display 4101 (GPU ड्राइवर रीसेट)",
+        ]),
+        WinEventKind::SleepEnter => lang.pick([
+            "Uyku Moduna Geçiş (KP 42)",
+            "Enter Sleep (KP 42)",
+            "Energiesparmodus (KP 42)",
+            "Переход в сон (KP 42)",
+            "دخول السكون (KP 42)",
+            "Vstop v spanje (KP 42)",
+            "Entrar en suspensión (KP 42)",
+            "进入睡眠 (KP 42)",
+            "Entrar em suspensão (KP 42)",
+            "Entrar em suspensão (KP 42)",
+            "Mise en veille (KP 42)",
+            "स्लीप में प्रवेश (KP 42)",
+        ]),
+        WinEventKind::SleepResume => lang.pick([
+            "Uykudan Uyanma (KP 107)",
+            "Resume from Sleep (KP 107)",
+            "Aufwachen (KP 107)",
+            "Выход из сна (KP 107)",
+            "الاستيقاظ من السكون (KP 107)",
+            "Prebujanje iz spanja (KP 107)",
+            "Reanudar de suspensión (KP 107)",
+            "从睡眠唤醒 (KP 107)",
+            "Retomar da suspensão (KP 107)",
+            "Retomar da suspensão (KP 107)",
+            "Sortie de veille (KP 107)",
+            "स्लीप से जागना (KP 107)",
+        ]),
+        WinEventKind::ModernStandbyEnter => lang.pick([
+            "Modern Bekleme Giriş (KP 506)",
+            "Modern Standby Enter (KP 506)",
+            "Modern Standby Ein (KP 506)",
+            "Вход Modern Standby (KP 506)",
+            "دخول الاستعداد الحديث (KP 506)",
+            "Vstop Modern Standby (KP 506)",
+            "Entrada Modern Standby (KP 506)",
+            "进入现代待机 (KP 506)",
+            "Entrada Modern Standby (KP 506)",
+            "Entrada Modern Standby (KP 506)",
+            "Entrée Modern Standby (KP 506)",
+            "मॉडर्न स्टैंडबाय प्रवेश (KP 506)",
+        ]),
+        WinEventKind::ModernStandbyExit => lang.pick([
+            "Modern Bekleme Çıkış (KP 507)",
+            "Modern Standby Exit (KP 507)",
+            "Modern Standby Aus (KP 507)",
+            "Выход Modern Standby (KP 507)",
+            "خروج الاستعداد الحديث (KP 507)",
+            "Izhod Modern Standby (KP 507)",
+            "Salida Modern Standby (KP 507)",
+            "退出现代待机 (KP 507)",
+            "Saída Modern Standby (KP 507)",
+            "Saída Modern Standby (KP 507)",
+            "Sortie Modern Standby (KP 507)",
+            "मॉडर्न स्टैंडबाय निकास (KP 507)",
+        ]),
+        WinEventKind::WakeTroubleshooter => lang.pick([
+            "Uyanma Kaynağı (PT 1)",
+            "Wake Source (PT 1)",
+            "Aufwachquelle (PT 1)",
+            "Источник пробуждения (PT 1)",
+            "مصدر الاستيقاظ (PT 1)",
+            "Vir prebujanja (PT 1)",
+            "Origen de activación (PT 1)",
+            "唤醒来源 (PT 1)",
+            "Origem de ativação (PT 1)",
+            "Origem de despertar (PT 1)",
+            "Source de réveil (PT 1)",
+            "जागने का स्रोत (PT 1)",
+        ]),
+        WinEventKind::UnexpectedPowerLoss41 => lang.pick([
+            "Beklenmeyen Güç Kesintisi (KP 41)",
+            "Unexpected Power Loss (KP 41)",
+            "Unerwarteter Stromverlust (KP 41)",
+            "Аварийная потеря питания (KP 41)",
+            "فقدان طاقة مفاجئ (KP 41)",
+            "Nepričakovan izpad napajanja (KP 41)",
+            "Pérdida inesperada de energía (KP 41)",
+            "意外断电 (KP 41)",
+            "Perda inesperada de energia (KP 41)",
+            "Perda inesperada de energia (KP 41)",
+            "Perte d’alimentation imprévue (KP 41)",
+            "अचानक पावर लॉस (KP 41)",
+        ]),
+        WinEventKind::UnexpectedShutdown6008 => lang.pick([
+            "Beklenmeyen Kapanma (6008)",
+            "Unexpected Shutdown (6008)",
+            "Unerwartetes Herunterfahren (6008)",
+            "Неожиданное завершение (6008)",
+            "إيقاف غير متوقع (6008)",
+            "Nepričakovan izklop (6008)",
+            "Apagado inesperado (6008)",
+            "意外关机 (6008)",
+            "Encerramento inesperado (6008)",
+            "Desligamento inesperado (6008)",
+            "Arrêt inattendu (6008)",
+            "अचानक शटडाउन (6008)",
+        ]),
+        WinEventKind::PlannedShutdown1074 => lang.pick([
+            "Planlı Kapanma / Yeniden Başlatma (1074)",
+            "Planned Shutdown / Restart (1074)",
+            "Geplantes Herunterfahren (1074)",
+            "Плановое выключение (1074)",
+            "إيقاف مجدول / إعادة تشغيل (1074)",
+            "Načrtovan izklop / ponovni zagon (1074)",
+            "Apagado / reinicio planificado (1074)",
+            "计划关机 / 重启 (1074)",
+            "Encerramento / reinício planeado (1074)",
+            "Desligamento / reinício planejado (1074)",
+            "Arrêt / redémarrage planifié (1074)",
+            "नियोजित शटडाउन / रीस्टार्ट (1074)",
+        ]),
+        WinEventKind::CpuFirmwareThrottle37 => lang.pick([
+            "Firmware CPU Hız Sınırı (37)",
+            "Firmware CPU Speed Limit (37)",
+            "Firmware-CPU-Drosselung (37)",
+            "Ограничение частоты ЦП (37)",
+            "تقييد تردد المعالج من Firmware (37)",
+            "Omejitev frekvence CPU s FW (37)",
+            "Límite de velocidad CPU por FW (37)",
+            "固件 CPU 限频 (37)",
+            "Limite de velocidade CPU por FW (37)",
+            "Limite de clock da CPU por FW (37)",
+            "Limite fréquence CPU firmware (37)",
+            "फ़र्मवेयर CPU गति सीमा (37)",
+        ]),
     }
 }
 
 pub fn incident_category_label(lang: Lang, cat: IncidentCategory) -> &'static str {
-    match (lang, cat) {
-        (Lang::Tr, IncidentCategory::HallSensorSuspected) => "Hall Sensörü Şüphesi",
-        (Lang::Tr, IncidentCategory::GpuDriverTdr4101) => "GPU TDR (Display 4101)",
-        (Lang::Tr, IncidentCategory::SleepWakeCorrelated) => "Uyku / Uyanma Eşleşmesi",
-        (Lang::Tr, IncidentCategory::UnexpectedPowerInterruption) => {
-            "Kesinti Öncesi Kara Kutu Eşleşmesi"
-        }
-        (Lang::Tr, IncidentCategory::ThermalThrottleDrop) => "Termal / GHz Düşüşü",
-        (Lang::Tr, IncidentCategory::FanDeviation) => "Fan Sapması",
-
-        (Lang::En, IncidentCategory::HallSensorSuspected) => "Hall Sensor Suspected",
-        (Lang::En, IncidentCategory::GpuDriverTdr4101) => "GPU TDR (Display 4101)",
-        (Lang::En, IncidentCategory::SleepWakeCorrelated) => "Sleep / Wake Correlated",
-        (Lang::En, IncidentCategory::UnexpectedPowerInterruption) => {
-            "Pre-Interruption Black-Box Match"
-        }
-        (Lang::En, IncidentCategory::ThermalThrottleDrop) => "Thermal / GHz Drop",
-        (Lang::En, IncidentCategory::FanDeviation) => "Fan Deviation",
-
-        (Lang::De, IncidentCategory::HallSensorSuspected) => "Hall-Sensor-Verdacht",
-        (Lang::De, IncidentCategory::GpuDriverTdr4101) => "GPU-TDR (Display 4101)",
-        (Lang::De, IncidentCategory::SleepWakeCorrelated) => "Ruhezustand / Aufwachen",
-        (Lang::De, IncidentCategory::UnexpectedPowerInterruption) => "Blackbox vor Stromausfall",
-        (Lang::De, IncidentCategory::ThermalThrottleDrop) => "Thermischer Taktabfall",
-        (Lang::De, IncidentCategory::FanDeviation) => "Lüfterabweichung",
-
-        (Lang::Ru, IncidentCategory::HallSensorSuspected) => "Подозрение на датчик Холла",
-        (Lang::Ru, IncidentCategory::GpuDriverTdr4101) => "Сброс GPU (Display 4101)",
-        (Lang::Ru, IncidentCategory::SleepWakeCorrelated) => "Совпадение сна / пробуждения",
-        (Lang::Ru, IncidentCategory::UnexpectedPowerInterruption) => "Чёрный ящик до отключения",
-        (Lang::Ru, IncidentCategory::ThermalThrottleDrop) => "Троттлинг / падение GHz",
-        (Lang::Ru, IncidentCategory::FanDeviation) => "Отклонение вентилятора",
-
-        (Lang::Ar, IncidentCategory::HallSensorSuspected) => "اشتباه حساس هول",
-        (Lang::Ar, IncidentCategory::GpuDriverTdr4101) => "إعادة تعيين GPU (Display 4101)",
-        (Lang::Ar, IncidentCategory::SleepWakeCorrelated) => "تطابق السكون / الاستيقاظ",
-        (Lang::Ar, IncidentCategory::UnexpectedPowerInterruption) => {
-            "تطابق الصندوق الأسود قبل الانقطاع"
-        }
-        (Lang::Ar, IncidentCategory::ThermalThrottleDrop) => "اختناق حراري / هبوط التردد",
-        (Lang::Ar, IncidentCategory::FanDeviation) => "انحراف المروحة",
+    match cat {
+        IncidentCategory::HallSensorSuspected => lang.pick([
+            "Hall Sensörü Şüphesi",
+            "Hall Sensor Suspected",
+            "Hall-Sensor-Verdacht",
+            "Подозрение на датчик Холла",
+            "اشتباه حساس هول",
+            "Sum na senzor Hall",
+            "Sospecha sensor Hall",
+            "疑似霍尔传感器",
+            "Suspeita sensor Hall",
+            "Suspeita sensor Hall",
+            "Suspicion capteur Hall",
+            "हॉल सेंसर आशंका",
+        ]),
+        IncidentCategory::GpuDriverTdr4101 => lang.pick([
+            "GPU TDR (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU-TDR (Display 4101)",
+            "Сброс GPU (Display 4101)",
+            "إعادة تعيين GPU (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU 重置 (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU TDR (Display 4101)",
+            "GPU TDR (Display 4101)",
+        ]),
+        IncidentCategory::SleepWakeCorrelated => lang.pick([
+            "Uyku / Uyanma Eşleşmesi",
+            "Sleep / Wake Correlated",
+            "Ruhezustand / Aufwachen",
+            "Совпадение сна / пробуждения",
+            "تطابق السكون / الاستيقاظ",
+            "Ujemanje spanja / prebujanja",
+            "Correlación suspensión / activación",
+            "睡眠 / 唤醒关联",
+            "Correlação suspensão / retoma",
+            "Correlação suspensão / retorno",
+            "Corrélation veille / réveil",
+            "स्लीप / वेक सहसंबंध",
+        ]),
+        IncidentCategory::UnexpectedPowerInterruption => lang.pick([
+            "Kesinti Öncesi Kara Kutu Eşleşmesi",
+            "Pre-Interruption Black-Box Match",
+            "Blackbox vor Stromausfall",
+            "Чёрный ящик до отключения",
+            "تطابق الصندوق الأسود قبل الانقطاع",
+            "Črna skrinjica pred izpadom",
+            "Caja negra previa al corte",
+            "断电前黑匣子匹配",
+            "Caixa negra pré-corte",
+            "Caixa-preta pré-queda",
+            "Boîte noire avant coupure",
+            "पावर कट से पूर्व ब्लैक-बॉक्स मिलान",
+        ]),
+        IncidentCategory::ThermalThrottleDrop => lang.pick([
+            "Termal / GHz Düşüşü",
+            "Thermal / GHz Drop",
+            "Thermischer Taktabfall",
+            "Троттлинг / падение GHz",
+            "اختناق حراري / هبوط التردد",
+            "Toplotni padec GHz",
+            "Caída térmica / GHz",
+            "过热 / GHz 下降",
+            "Queda térmica / GHz",
+            "Queda térmica / GHz",
+            "Chute thermique / GHz",
+            "थर्मल / GHz गिरावट",
+        ]),
+        IncidentCategory::FanDeviation => lang.pick([
+            "Fan Sapması",
+            "Fan Deviation",
+            "Lüfterabweichung",
+            "Отклонение вентилятора",
+            "انحراف المروحة",
+            "Odstopanje ventilatorja",
+            "Desviación de ventilador",
+            "风扇偏差",
+            "Desvio da ventoinha",
+            "Desvio da ventoinha",
+            "Écart ventilateur",
+            "फ़ैन विचलन",
+        ]),
     }
 }
 
 pub fn fan_anomaly_label(lang: Lang, kind: FanAnomalyKind) -> &'static str {
-    match (lang, kind) {
-        (Lang::Tr, FanAnomalyKind::StallUnderHeat) => "Sıcaklık Altında Fan Durması (0 RPM)",
-        (Lang::Tr, FanAnomalyKind::LeftRightImbalance) => "Sol / Sağ Fan Dengesizliği",
-        (Lang::Tr, FanAnomalyKind::UnderSpeedUnderHeat) => "Yüksek Sıcaklıkta Düşük Devir",
-        (Lang::Tr, FanAnomalyKind::OverSpeedAtIdle) => "Düşük Sıcaklıkta Aşırı Devir",
-        (Lang::Tr, FanAnomalyKind::TargetCurveDeviation) => "Hedef Eğriden / RPM'den Sapma",
-
-        (Lang::En, FanAnomalyKind::StallUnderHeat) => "Fan Stall Under Heat (0 RPM)",
-        (Lang::En, FanAnomalyKind::LeftRightImbalance) => "Left / Right Fan Imbalance",
-        (Lang::En, FanAnomalyKind::UnderSpeedUnderHeat) => "Under-Speed Under High Temp",
-        (Lang::En, FanAnomalyKind::OverSpeedAtIdle) => "Over-Speed at Low Temp",
-        (Lang::En, FanAnomalyKind::TargetCurveDeviation) => "Target Curve / RPM Deviation",
-
-        (Lang::De, FanAnomalyKind::StallUnderHeat) => "Lüfterstillstand bei Hitze (0 RPM)",
-        (Lang::De, FanAnomalyKind::LeftRightImbalance) => "Links-/Rechts-Ungleichgewicht",
-        (Lang::De, FanAnomalyKind::UnderSpeedUnderHeat) => "Zu geringe Drehzahl bei Hitze",
-        (Lang::De, FanAnomalyKind::OverSpeedAtIdle) => "Überdrehzahl im Leerlauf",
-        (Lang::De, FanAnomalyKind::TargetCurveDeviation) => "Abweichung von Sollkurve",
-
-        (Lang::Ru, FanAnomalyKind::StallUnderHeat) => "Остановка вентилятора при нагреве (0 RPM)",
-        (Lang::Ru, FanAnomalyKind::LeftRightImbalance) => "Дисбаланс левого/правого вентилятора",
-        (Lang::Ru, FanAnomalyKind::UnderSpeedUnderHeat) => "Низкие обороты при высокой температуре",
-        (Lang::Ru, FanAnomalyKind::OverSpeedAtIdle) => "Избыточные обороты в простое",
-        (Lang::Ru, FanAnomalyKind::TargetCurveDeviation) => "Отклонение от целевой кривой",
-
-        (Lang::Ar, FanAnomalyKind::StallUnderHeat) => "توقف المروحة تحت الحرارة (0 RPM)",
-        (Lang::Ar, FanAnomalyKind::LeftRightImbalance) => "عدم توازن المروحة اليسرى/اليمنى",
-        (Lang::Ar, FanAnomalyKind::UnderSpeedUnderHeat) => "سرعة منخفضة تحت حرارة عالية",
-        (Lang::Ar, FanAnomalyKind::OverSpeedAtIdle) => "سرعة مفرطة عند الخمول",
-        (Lang::Ar, FanAnomalyKind::TargetCurveDeviation) => "انحراف عن المنحنى المستهدف",
+    match kind {
+        FanAnomalyKind::StallUnderHeat => lang.pick([
+            "Sıcaklık Altında Fan Durması (0 RPM)",
+            "Fan Stall Under Heat (0 RPM)",
+            "Lüfterstillstand bei Hitze (0 RPM)",
+            "Остановка вентилятора при нагреве (0 RPM)",
+            "توقف المروحة تحت الحرارة (0 RPM)",
+            "Zastoj ventilatorja pri vročini (0 RPM)",
+            "Parada de ventilador con calor (0 RPM)",
+            "高温下风扇停转 (0 RPM)",
+            "Paragem da ventoinha a quente (0 RPM)",
+            "Parada da ventoinha no calor (0 RPM)",
+            "Arrêt ventilateur à chaud (0 RPM)",
+            "गर्मी में फ़ैन रुकना (0 RPM)",
+        ]),
+        FanAnomalyKind::LeftRightImbalance => lang.pick([
+            "Sol / Sağ Fan Dengesizliği",
+            "Left / Right Fan Imbalance",
+            "Links-/Rechts-Ungleichgewicht",
+            "Дисбаланс левого/правого вентилятора",
+            "عدم توازن المروحة اليسرى/اليمنى",
+            "Neravnovesje levega/desnega ventilatorja",
+            "Desequilibrio ventilador izq./der.",
+            "左右风扇转速失衡",
+            "Desequilíbrio ventoinha esq./dir.",
+            "Desequilíbrio ventoinha esq./dir.",
+            "Déséquilibre ventilateur G/D",
+            "बाएँ / दाएँ फ़ैन असंतुलन",
+        ]),
+        FanAnomalyKind::UnderSpeedUnderHeat => lang.pick([
+            "Yüksek Sıcaklıkta Düşük Devir",
+            "Under-Speed Under High Temp",
+            "Zu geringe Drehzahl bei Hitze",
+            "Низкие обороты при высокой температуре",
+            "سرعة منخفضة تحت حرارة عالية",
+            "Prenizka hitrost pri visoki temperaturi",
+            "Baja velocidad con alta temperatura",
+            "高温下转速偏低",
+            "Baixa rotação sob alta temperatura",
+            "Baixa rotação em alta temperatura",
+            "Sous-régime à haute température",
+            "उच्च तापमान पर कम गति",
+        ]),
+        FanAnomalyKind::OverSpeedAtIdle => lang.pick([
+            "Düşük Sıcaklıkta Aşırı Devir",
+            "Over-Speed at Low Temp",
+            "Überdrehzahl im Leerlauf",
+            "Избыточные обороты в простое",
+            "سرعة مفرطة عند الخمول",
+            "Previsoka hitrost pri nizki temperaturi",
+            "Exceso de velocidad en reposo",
+            "低温空闲时转速过高",
+            "Excesso de rotação em repouso",
+            "Excesso de rotação ocioso",
+            "Sur-régime à basse température",
+            "कम तापमान पर अत्यधिक गति",
+        ]),
+        FanAnomalyKind::TargetCurveDeviation => lang.pick([
+            "Hedef Eğriden / RPM'den Sapma",
+            "Target Curve / RPM Deviation",
+            "Abweichung von Sollkurve",
+            "Отклонение от целевой кривой",
+            "انحراف عن المنحنى المستهدف",
+            "Odstopanje od ciljne krivulje / RPM",
+            "Desviación de curva objetivo / RPM",
+            "偏离目标曲线 / RPM",
+            "Desvio da curva alvo / RPM",
+            "Desvio da curva alvo / RPM",
+            "Écart par rapport à la courbe cible",
+            "लक्ष्य कर्व / RPM से विचलन",
+        ]),
     }
 }
 
