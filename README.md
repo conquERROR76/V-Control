@@ -26,7 +26,7 @@
   <a href="https://github.com/conquERROR76/V-Control/issues"><img src="https://img.shields.io/badge/GitHub-Öneri_%2F_Feedback-F5F5F7?style=for-the-badge&labelColor=18181D&logo=github&logoColor=FFDD00" alt="GitHub Öneri / Feedback" /></a>
 </p>
 
-[Hızlı Başlangıç](#hızlı-başlangıç) · [Lab & Yeni Özellikler](#lab--teşhis-güç-ve-kişiselleştirme) · [Hall Sensörü Testleri](#hall-sensörü-testleri) · [Fanlar & Profiller](#fanlar-ve-profiller) · [Mimari](#mimari) · [Rehberler](docs/LAB.md)
+[Hızlı Başlangıç](#hızlı-başlangıç) · [Lab & Yeni Özellikler](#lab--teşhis-güç-ve-kişiselleştirme) · [Hall Sensörü Testleri](#hall-sensörü-testleri) · [Fanlar & Profiller](#fanlar-ve-profiller) · [Mimari](#mimari) · [Sorumluluk Reddi](#sorumluluk-reddi--disclaimer) · [Rehberler](docs/LAB.md)
 
 ---
 
@@ -96,6 +96,13 @@ flowchart LR
 - **Güvenli IPC Katmanı (`vcontrol-core` + Named Pipe):** Sıkı ACL politikaları ve boyut sınırlarıyla arayüz ile yetkili servis arasındaki tüm komutları ve anakart/BIOS doğrulama sözleşmesini taşır.
 - **Yetkili Servis Katmanı (`vcontrol-service`):** HP WMI BIOS (`hpqBIntM` / `hpqBEvnt`), Windows SCM (UnbloatHP + geri alma), NVML telemetrisi ve iki aşamalı donanım doğrulama sihirbazını (`verify` / `verify-ui`) çalıştırır.
 - **Emniyet Katmanı (`vcontrol-watchdog`):** Servis kalp atışını ve BIOS tutarlılığını izler; donma veya kopma durumunda fanları güvenli üç adımlı yöntemle BIOS Auto moduna devreder.
+
+## Sorumluluk Reddi / Disclaimer
+
+> [!WARNING]
+> **TR — Sorumluluk Reddi:** V-Control bağımsız, açık kaynaklı bir topluluk projesidir; **HP Inc., OMEN veya Victus ile hiçbir resmi bağı veya ortaklığı yoktur.** Bu yazılım fan hızı, güç profili, BIOS/WMI arayüzleri ve Windows servisleriyle etkileşime girer ve **MIT Lisansı** kapsamında **"OLDUĞU GİBİ" (AS IS)**, herhangi bir garanti verilmeksizin sunulur. Kurulum, donanım doğrulama ve kullanım tamamen kullanıcının kendi sorumluluğundadır; geliştirici olası donanım hasarı, aşırı ısınma, sistem kararsızlığı, veri kaybı veya garanti sorunlarından sorumlu tutulamaz.
+>
+> **EN — Disclaimer:** V-Control is an independent, open-source community project and is **not affiliated with, endorsed by, or associated with HP Inc., OMEN, or Victus.** This software interacts with fan speeds, power profiles, BIOS/WMI interfaces, and Windows services and is provided **"AS IS"** without warranty of any kind under the [MIT License](LICENSE). Use at your own risk; the author assumes no liability for any hardware damage, thermal issues, system instability, data loss, or warranty impact.
 
 ## Derleme
 
