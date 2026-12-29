@@ -826,6 +826,7 @@ pub fn build_report_issue_url(board_id: Option<&str>, bios: Option<&str>, lang: 
         Lang::Tr => format!(
             "Anakart: `{board}`\nBIOS: `{bios_v}`\n\n### Probe JSON\nPanoya kopyalanan JSON raporunu aşağıya yapıştırın (`Ctrl+V`):\n\n```json\n\n```"
         ),
+        Lang::De|Lang::Ar|Lang::Ru=>format!("{}: {board} (BIOS {bios_v})\n\n{} (Ctrl+V)",i18n::strings(lang).board_label,lang.pick(["","","JSON-Bericht einfügen","Вставьте отчёт JSON","ألصق تقرير JSON"])),
         Lang::En => format!(
             "Board: `{board}`\nBIOS: `{bios_v}`\n\n### Probe JSON\nPaste the probe JSON copied to your clipboard below (`Ctrl+V`):\n\n```json\n\n```"
         ),

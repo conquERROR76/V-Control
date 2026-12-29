@@ -1,4 +1,4 @@
-//! Localization: Turkish (default) and English with instant switching.
+//! Localization: Five languages with instant switching.
 
 use serde::{Deserialize, Serialize};
 use vcontrol_core::catalog::{Advice, HpService};
@@ -13,6 +13,27 @@ pub enum Lang {
     #[default]
     Tr,
     En,
+    De,
+    Ru,
+    Ar,
+}
+#[path = "ar.rs"]
+mod ar;
+#[path = "de.rs"]
+mod de;
+#[path = "ru.rs"]
+mod ru;
+impl Lang {
+    pub const ALL: [Self; 5] = [Self::Tr, Self::En, Self::De, Self::Ru, Self::Ar];
+    pub fn code(self) -> &'static str {
+        ["TR", "EN", "DE", "RU", "AR"][self as usize]
+    }
+    pub fn name(self) -> &'static str {
+        ["Türkçe", "English", "Deutsch", "Русский", "العربية"][self as usize]
+    }
+    pub fn pick(self, t: [&'static str; 5]) -> &'static str {
+        t[self as usize]
+    }
 }
 
 pub struct Strings {
@@ -688,6 +709,9 @@ pub fn strings(lang: Lang) -> &'static Strings {
     match lang {
         Lang::Tr => &TR,
         Lang::En => &EN,
+        Lang::De => &de::TEXT,
+        Lang::Ru => &ru::TEXT,
+        Lang::Ar => &ar::TEXT,
     }
 }
 
@@ -695,6 +719,51 @@ pub fn service_effect(svc: &HpService, lang: Lang) -> &'static str {
     match lang {
         Lang::Tr => svc.effect_tr,
         Lang::En => svc.effect_en,
+        _ => match svc.name {
+            "HpTouchpointAnalyticsService" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "Nutzungs- und Gerätedaten an HP. Kein Funktionsverlust erwartet.",
+                "Передаёт данные об устройстве в HP. Потери функций не ожидается.",
+                "يرسل بيانات الاستخدام والجهاز إلى HP. لا يُتوقع فقدان وظائف.",
+            ]),
+            "HPDiagsCap" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "Hardwaretests in HP Support Assistant können ausfallen.",
+                "Тесты оборудования в HP Support Assistant могут перестать работать.",
+                "قد تتوقف اختبارات الأجهزة في HP Support Assistant.",
+            ]),
+            "HPNetworkCap" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "OMEN Network Booster entfällt. Internet bleibt verfügbar.",
+                "Отключает OMEN Network Booster. Интернет останется доступен.",
+                "يتوقف OMEN Network Booster ويبقى الإنترنت متاحًا.",
+            ]),
+            "HPAppHelperCap" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "Einige Funktionen von HP Support Assistant und OMEN Gaming Hub entfallen.",
+                "Часть функций HP Support Assistant и OMEN Gaming Hub отключится.",
+                "قد تتعطل بعض وظائف HP Support Assistant وOMEN Gaming Hub.",
+            ]),
+            "HPSysInfoCap" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "HP-Apps erkennen das Gerät eventuell nicht mehr.",
+                "Приложения HP могут не распознать устройство.",
+                "قد يتعذر على تطبيقات HP التعرف على الجهاز.",
+            ]),
+            "HPOmenCap" => lang.pick([
+                svc.effect_tr,
+                svc.effect_en,
+                "OMEN Gaming Hub verliert Leistungs- und Lichtsteuerung.",
+                "В OMEN Gaming Hub отключится управление мощностью и подсветкой.",
+                "يتوقف التحكم بالأداء والإضاءة في OMEN Gaming Hub.",
+            ]),
+            _ => svc.effect_en,
+        },
     }
 }
 
@@ -737,6 +806,11 @@ pub fn mux_label(mode: Option<MuxMode>, lang: Lang) -> &'static str {
 
 pub fn feature_name(feature: Feature, lang: Lang) -> &'static str {
     match (feature, lang) {
+        (Feature::Thermal, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).thermal_mode_label,
+        (Feature::Fan, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).tab_fans,
+        (Feature::GpuPower, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).metric_gpu_power,
+        (Feature::Keyboard, Lang::De | Lang::Ru | Lang::Ar) => strings(lang).tab_keyboard,
+        (Feature::Mux, Lang::De | Lang::Ru | Lang::Ar) => "MUX",
         (Feature::Thermal, Lang::Tr) => "Termal Mod",
         (Feature::Thermal, Lang::En) => "Thermal Mode",
         (Feature::Fan, Lang::Tr) => "Fan Kontrolü",
@@ -758,6 +832,17 @@ pub fn feature_locked_reason(feature: Feature, lang: Lang) -> String {
         feature_name(feature, lang),
         s.feature_locked_hint
     )
+}
+
+pub fn profile_label(name: &str, lang: Lang) -> &str {
+    let s = strings(lang);
+    match name {
+        "Quiet" => s.profile_quiet_name,
+        "Balanced" => s.profile_balanced_name,
+        "Performance" => s.profile_perf_name,
+        "Max" => s.profile_max_name,
+        _ => name,
+    }
 }
 
 #[cfg(test)]

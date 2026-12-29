@@ -332,7 +332,7 @@ impl TrayManager {
                     {
                         flags |= MF_CHECKED;
                     }
-                    let label_w = to_wide_null(&p.name);
+                    let label_w = to_wide_null(i18n::profile_label(&p.name, state.lang()));
                     let _ = AppendMenuW(
                         prof_menu,
                         flags,

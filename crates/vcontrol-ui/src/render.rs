@@ -537,6 +537,11 @@ impl<'a> Canvas<'a> {
         {
             return;
         }
+        let flags = if text.chars().any(|c| ('؀'..='ۿ').contains(&c)) {
+            flags | windows::Win32::Graphics::Gdi::DT_RTLREADING.0
+        } else {
+            flags
+        };
         let mut wide: Vec<u16> = text.encode_utf16().collect();
         unsafe {
             let prev = SelectObject(self.buf.dc, HGDIOBJ(font.0));
@@ -660,100 +665,175 @@ impl Renderer {
                 PageLayout::Hall(cards, folder, chrome) => {
                     draw_button(&mut c, fonts, folder, hovered);
                     let h = &state.hall;
-                    let tr = state.lang() == i18n::Lang::Tr;
-                    let l = |a: &'static str, b: &'static str| if tr { a } else { b };
                     let lid = match h.open {
-                        Some(true) => l("Açık", "Open"),
-                        Some(false) => l("Kapalı", "Closed"),
-                        None if !h.registered() => l("Desteklenmiyor", "Unavailable"),
-                        None => l("Bildirim yok", "No signal"),
+                        Some(true) => {
+                            state
+                                .lang()
+                                .pick(["Açık", "Open", "Offen", "Открыта", "مفتوح"])
+                        }
+                        Some(false) => {
+                            state
+                                .lang()
+                                .pick(["Kapalı", "Closed", "Zu", "Закрыта", "مغلق"])
+                        }
+                        None if !h.registered() => state.lang().pick([
+                            "Desteklenmiyor",
+                            "Unavailable",
+                            "Nicht verfügbar",
+                            "Недоступно",
+                            "غير متاح",
+                        ]),
+                        None => state.lang().pick([
+                            "Bildirim yok",
+                            "No signal",
+                            "Kein Signal",
+                            "Нет сигнала",
+                            "لا إشارة",
+                        ]),
                     };
                     for (i, (card, btn)) in cards.iter().enumerate() {
                         let r = &h.runs[i];
                         let end = crate::hall::Mode::ALL[i].seconds();
                         let (title, hint, line, mut note) = if i < 2 {
                             let title = if i == 0 {
-                                l("Hall · Gerçek kullanım", "Hall · Real usage")
+                                state.lang().pick([
+                                    "Hall · Gerçek kullanım",
+                                    "Hall · Real usage",
+                                    "Hall · Alltag",
+                                    "Холл · Наблюдение",
+                                    "هول · الاستخدام الفعلي",
+                                ])
                             } else {
-                                l("Hall · Değişken yük", "Hall · Variable load")
+                                state.lang().pick([
+                                    "Hall · Değişken yük",
+                                    "Hall · Variable load",
+                                    "Hall · Lastwechsel",
+                                    "Холл · Смена нагрузки",
+                                    "هول · حمل متغير",
+                                ])
                             };
                             let hint = if i == 0 {
-                                l("Kapağı açık tut. 30 dk izle veya Chrome’da 10 dk çizim ve kaydırma testi aç.","Keep the lid open. Monitor for 30 min or start the 10 min Chrome rendering test.")
+                                state.lang().pick(["Kapağı açık tut. 30 dk izle veya Chrome’da 10 dk çizim ve kaydırma testi aç.", "Keep the lid open. Monitor for 30 min or start the 10 min Chrome rendering test.", "Deckel offen lassen. 30 Min. beobachten oder 10 Min. in Chrome testen.", "Оставьте крышку открытой. Наблюдайте 30 мин или запустите тест Chrome на 10 мин.", "أبقِ الغطاء مفتوحًا. راقب لمدة 30 دقيقة أو اختبر Chrome لمدة 10 دقائق."])
                             } else {
-                                l("10 dakika · Dinlenme ve 1–4 iş parçacığı dönüşümlü çalışır. Tepside devam eder.","10 minutes · Alternates between rest and 1–4 CPU threads. Continues in the tray.")
+                                state.lang().pick(["10 dakika · Dinlenme ve 1–4 iş parçacığı dönüşümlü çalışır. Tepside devam eder.", "10 minutes · Alternates between rest and 1–4 CPU threads. Continues in the tray.", "10 Min. · Wechsel zwischen Ruhe und 1–4 Threads. Läuft im Infobereich weiter.", "10 мин · Чередование покоя и 1–4 потоков. Работает и в трее.", "10 دقائق · تناوب بين الراحة و1–4 مسارات تنفيذ. يستمر في الخلفية."])
                             };
-                            let line=format!("{}  {}    /    {}  {}    /    {}  {}    /    {}  {}    /    ±5 s  {}",l("Kapak","Lid"),lid,l("Kapanma","Closures"),r.closures,l("Ekran kapalı","Display off"),r.blackouts,l("Uyku","Sleep"),r.sleeps,r.paired);
+                            let line=format!("{}  {}    /    {}  {}    /    {}  {}    /    {}  {}    /    \u{200e}±5 s  {}",state.lang().pick(["Kapak", "Lid", "Deckel", "Крышка", "الغطاء"]),lid,state.lang().pick(["Kapanma", "Closures", "Schließungen", "Закрытия", "الإغلاق"]),r.closures,state.lang().pick(["Ekran kapalı", "Display off", "Bildschirm aus", "Экран выкл.", "انطفاء الشاشة"]),r.blackouts,state.lang().pick(["Uyku", "Sleep", "Ruhezustand", "Сон", "السكون"]),r.sleeps,r.paired);
                             let mut note = if let Some(t) = r.last_close {
                                 format!(
                                     "{}  {} s  ·  {}",
-                                    l("Son kapanma", "Last closure"),
+                                    state.lang().pick([
+                                        "Son kapanma",
+                                        "Last closure",
+                                        "Zuletzt zu",
+                                        "Последнее закрытие",
+                                        "آخر إغلاق"
+                                    ]),
                                     t,
-                                    l(
+                                    state.lang().pick([
                                         "Kapak açıksa bu olayı incele.",
-                                        "Investigate if the lid was open."
-                                    )
+                                        "Investigate if the lid was open.",
+                                        "Bei offenem Deckel prüfen.",
+                                        "Проверьте, была ли крышка открыта.",
+                                        "تحقق إذا كان الغطاء مفتوحًا."
+                                    ])
                                 )
                             } else if h.open.is_none() {
-                                l("Kapak sinyali yok. Ekran ve uyku olayları tek başına arıza kanıtı değildir.","No lid signal. Display or sleep events alone cannot establish a fault.").into()
+                                state.lang().pick(["Kapak sinyali yok. Ekran ve uyku olayları tek başına arıza kanıtı değildir.", "No lid signal. Display or sleep events alone cannot establish a fault.", "Kein Deckelsignal. Display oder Schlafmodus allein belegen keinen Defekt.", "Нет сигнала крышки. Сон или выключение экрана не доказывают поломку.", "لا إشارة للغطاء. انطفاء الشاشة أو السكون وحده لا يثبت العطل."]).into()
                             } else if r.result == "done" {
-                                l(
-                                    "Kapanma gözlenmedi. Aralıklı bir arıza yine de olabilir.",
-                                    "No closure observed. Intermittent faults remain possible.",
-                                )
-                                .into()
+                                state
+                                    .lang()
+                                    .pick([
+                                        "Kapanma gözlenmedi. Aralıklı bir arıza yine de olabilir.",
+                                        "No closure observed. Intermittent faults remain possible.",
+                                        "Kein Schließen erkannt. Sporadische Fehler sind möglich.",
+                                        "Закрытий нет. Возможен периодический сбой.",
+                                        "لم يُرصد إغلاق. قد يوجد عطل متقطع.",
+                                    ])
+                                    .into()
                             } else if i == 1 && h.active == Some(crate::hall::Mode::Cycle) {
                                 format!(
                                     "{}  {}    /    {}  {}",
-                                    l("İş parçacığı", "Threads"),
+                                    state.lang().pick([
+                                        "İş parçacığı",
+                                        "Threads",
+                                        "Threads",
+                                        "Потоки",
+                                        "المسارات"
+                                    ]),
                                     r.workers,
-                                    l("Örnek", "Samples"),
+                                    state.lang().pick([
+                                        "Örnek",
+                                        "Samples",
+                                        "Messwerte",
+                                        "Замеры",
+                                        "العينات"
+                                    ]),
                                     r.samples
                                 )
                             } else {
-                                l("±5 s, kapanmaya yakın ekran kapanması veya uyku olaylarını sayar.","±5 s counts closures near a display-off or sleep event.").into()
+                                state.lang().pick(["±5 s, kapanmaya yakın ekran kapanması veya uyku olaylarını sayar.", "±5 s counts closures near a display-off or sleep event.", "±5 s zählt Schließungen nahe Bildschirmabschaltung oder Standby.", "±5 с — закрытия вблизи отключения экрана или сна.", "يعدّ ±5 ث مرات الإغلاق القريبة من انطفاء الشاشة أو السكون."]).into()
                             };
                             if r.paused {
-                                note.push_str(l("  ·  Yük durdu.", "  ·  Load stopped."));
+                                note.push_str(state.lang().pick([
+                                    "  ·  Yük durdu.",
+                                    "  ·  Load stopped.",
+                                    " · Last gestoppt.",
+                                    " · Нагрузка снята.",
+                                    " · توقف الحمل.",
+                                ]));
                             }
                             (title, hint, line, note)
                         } else {
-                            (l("Hall · CPU GHz testi","Hall · CPU GHz test"),
-                            l("Sensör söküldüyse aynı güç profilinde karşılaştır. 5 sn boşta, 15 sn tek iş parçacığında yük.","Compare on the same power profile after removal. 5 s idle, 15 s single-thread load."),
-                            format!("{}  {}      /      {}  {}",l("Boşta","Idle"),crate::hall::summary(&h.idle),l("Yükte","Load"),crate::hall::summary(&h.load)),
-                            l("Windows’un bildirdiği en yüksek çekirdek hızının ortalaması (min – maks).","Mean of the highest reported core speeds (min – max).").to_string())
+                            (state.lang().pick(["Hall · CPU GHz testi", "Hall · CPU GHz test", "Hall · CPU-Takt", "Холл · Частота CPU", "هول · تردد المعالج"]),
+                            state.lang().pick(["Sensör söküldüyse aynı güç profilinde karşılaştır. 5 sn boşta, 15 sn tek iş parçacığında yük.", "Compare on the same power profile after removal. 5 s idle, 15 s single-thread load.", "Nach Sensorausbau gleiches Profil wählen. 5 s Ruhe, 15 s Last auf einem Thread.", "После снятия датчика оставьте тот же профиль. 5 с покоя, 15 с нагрузки в один поток.", "بعد إزالة المستشعر استخدم ملف الطاقة نفسه. 5 ثوانٍ راحة و15 ثانية حمل بمسار واحد."]),
+                            format!("{}  {}      /      {}  {}",state.lang().pick(["Boşta", "Idle", "Ruhe", "Покой", "خمول"]),crate::hall::summary(&h.idle),state.lang().pick(["Yükte", "Load", "Last", "Нагрузка", "حمل"]),crate::hall::summary(&h.load)),
+                            state.lang().pick(["Windows’un bildirdiği en yüksek çekirdek hızının ortalaması (min – maks).", "Mean of the highest reported core speeds (min – max).", "Mittlerer höchster Kerntakt laut Windows (Min.–Max.).", "Среднее максимальных частот ядер по Windows (мин. – макс.).", "متوسط أعلى تردد للنواة حسب Windows (الأدنى – الأعلى)."]).to_string())
                         };
                         if i == 2 && r.estimated {
-                            note=l("Windows performans sayacından tahmini GHz · Ortalama (min – maks).","Estimated GHz from Windows performance counters · Mean (min – max).").into();
+                            note=state.lang().pick(["Windows performans sayacından tahmini GHz · Ortalama (min – maks).", "Estimated GHz from Windows performance counters · Mean (min – max).", "Windows-Leistungszähler · Geschätzte GHz im Mittel (Min.–Max.).", "Оценка по счётчику Windows · Среднее в ГГц (мин. – макс.).", "تقدير عداد أداء Windows بالغيغاهرتز · المتوسط (الأدنى – الأعلى)."]).into();
                         }
                         if i == 2
                             && !r.result.is_empty()
                             && (r.samples == 0 || (r.low == r.high && r.samples > 8))
                         {
-                            note = l(
-                                "Hız değişimi ölçülemedi. Bu veriden hız sınırı çıkarılamaz.",
-                                "No frequency variation measured. A cap cannot be inferred.",
-                            )
-                            .into();
+                            note = state
+                                .lang()
+                                .pick([
+                                    "Hız değişimi ölçülemedi. Bu veriden hız sınırı çıkarılamaz.",
+                                    "No frequency variation measured. A cap cannot be inferred.",
+                                    "Keine Änderung messbar. Keine Aussage zum Taktlimit möglich.",
+                                    "Изменение не измерено. Ограничение частоты не установлено.",
+                                    "لم يُقَس تغير التردد. لا يمكن استنتاج حد للسرعة.",
+                                ])
+                                .into();
                         }
                         if i < 2 && h.active == Some(crate::hall::Mode::ALL[i]) {
                             if h.hotkey {
                                 note.push_str(&format!("  ·  Ctrl+Alt+F8  × {}", r.markers));
                             } else {
-                                note.push_str(l(
+                                note.push_str(state.lang().pick([
                                     "  ·  Kısayol kullanılamıyor.",
                                     "  ·  Hotkey unavailable.",
-                                ));
+                                    " · Tastenkürzel belegt.",
+                                    " · Сочетание недоступно.",
+                                    " · الاختصار غير متاح.",
+                                ]));
                             }
                         }
                         if i == 0 && h.chrome_failed {
-                            note=l("Chrome açılamadı. İzleme sürüyor, tarayıcını elle açabilirsin.","Chrome could not start. Monitoring continues. Open your browser manually.").into();
+                            note=state.lang().pick(["Chrome açılamadı. İzleme sürüyor, tarayıcını elle açabilirsin.", "Chrome could not start. Monitoring continues. Open your browser manually.", "Chrome startet nicht. Beobachtung läuft. Browser manuell öffnen.", "Chrome не запустился. Наблюдение идёт. Откройте браузер вручную.", "تعذر فتح Chrome. المراقبة مستمرة. افتح المتصفح يدويًا."]).into();
                         }
                         if r.no_log {
-                            note = l(
-                                "Günlük yazılamadı. Ekrandaki değerleri kaydet.",
-                                "Log unavailable. Save the values on screen.",
-                            )
-                            .into();
+                            note = state
+                                .lang()
+                                .pick([
+                                    "Günlük yazılamadı. Ekrandaki değerleri kaydet.",
+                                    "Log unavailable. Save the values on screen.",
+                                    "Protokollfehler. Werte vom Bildschirm sichern.",
+                                    "Журнал недоступен. Сохраните значения с экрана.",
+                                    "تعذرت كتابة السجل. احفظ القيم الظاهرة.",
+                                ])
+                                .into();
                         }
                         c.fill_rounded(*card, 10., theme::CARD);
                         c.stroke_rounded(*card, 10., theme::BORDER, 1.);
@@ -781,13 +861,31 @@ impl Renderer {
                             TXT_LEFT_CENTER,
                         );
                         let status = match r.result {
-                            "running" => l("Çalışıyor", "Running"),
-                            "done" => l("Bitti", "Finished"),
-                            "stopped" => l("Durduruldu", "Stopped"),
-                            _ => l("Hazır", "Ready"),
+                            "running" => {
+                                state
+                                    .lang()
+                                    .pick(["Çalışıyor", "Running", "Aktiv", "Идёт", "جارٍ"])
+                            }
+                            "done" => state.lang().pick([
+                                "Bitti",
+                                "Finished",
+                                "Fertig",
+                                "Готово",
+                                "اكتمل",
+                            ]),
+                            "stopped" => state.lang().pick([
+                                "Durduruldu",
+                                "Stopped",
+                                "Gestoppt",
+                                "Остановлен",
+                                "متوقف",
+                            ]),
+                            _ => state
+                                .lang()
+                                .pick(["Hazır", "Ready", "Bereit", "Готов", "جاهز"]),
                         };
                         c.draw_text(
-                            &format!("{}   {} / {} s", status, r.elapsed, end),
+                            &format!("{}   \u{200e}{} / {} s", status, r.elapsed, end),
                             fonts.small,
                             row(134.),
                             theme::TEXT,
@@ -952,14 +1050,15 @@ fn draw_header(
     draw_button(c, fonts, &layout.report_btn, hovered);
 
     let seg_box = Rect::new(
-        layout.lang_tr_btn.rect.x,
-        layout.lang_tr_btn.rect.y,
-        layout.lang_tr_btn.rect.w + layout.lang_en_btn.rect.w,
-        layout.lang_tr_btn.rect.h,
+        layout.languages[0].rect.x,
+        layout.languages[0].rect.y,
+        layout.languages[0].rect.w * 5.,
+        layout.languages[0].rect.h,
     );
     c.fill_rounded(seg_box, 6.0, theme::SURFACE);
-    draw_segment_half(c, fonts, &layout.lang_tr_btn, hovered);
-    draw_segment_half(c, fonts, &layout.lang_en_btn, hovered);
+    for btn in &layout.languages {
+        draw_segment_half(c, fonts, btn, hovered);
+    }
     c.stroke_rounded(seg_box, 6.0, theme::BORDER, 1.0);
 }
 
@@ -2511,12 +2610,13 @@ fn draw_settings_page(
     c.draw_text(
         s.setting_language,
         fonts.small_bold,
-        Rect::new(gc.x + 16.0, p.lang_tr_btn.rect.y, lbl_w, 28.0),
+        Rect::new(gc.x + 16.0, p.languages[0].rect.y, lbl_w, 28.0),
         theme::TEXT,
         TXT_LEFT_CENTER,
     );
-    draw_button(c, fonts, &p.lang_tr_btn, hovered);
-    draw_button(c, fonts, &p.lang_en_btn, hovered);
+    for btn in &p.languages {
+        draw_button(c, fonts, btn, hovered);
+    }
 
     c.draw_text(
         s.setting_startup,

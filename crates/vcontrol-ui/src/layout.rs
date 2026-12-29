@@ -104,8 +104,7 @@ pub enum ActionId {
     HallFolder,
     HallChrome,
     SelectPage(Page),
-    LangTr,
-    LangEn,
+    Language(Lang),
     ReportDevice,
     RetryConnect,
     DismissToast,
@@ -429,8 +428,7 @@ pub struct SettingsPageLayout {
     pub preview_box: Rect,
 
     pub general_card: Rect,
-    pub lang_tr_btn: ButtonItem,
-    pub lang_en_btn: ButtonItem,
+    pub languages: [ButtonItem; 5],
     pub startup_btn: ButtonItem,
     pub start_min_btn: ButtonItem,
     pub close_tray_btn: ButtonItem,
@@ -481,8 +479,7 @@ pub struct UiLayout {
 
     pub header_rect: Rect,
     pub report_btn: ButtonItem,
-    pub lang_tr_btn: ButtonItem,
-    pub lang_en_btn: ButtonItem,
+    pub languages: [ButtonItem; 5],
 
     pub nav_rect: Rect,
     pub tabs: Vec<TabItem>,
@@ -520,33 +517,24 @@ impl UiLayout {
         let lang_btn_w = 34.0;
         let lang_h = 28.0;
         let lang_y = (HEADER_H - lang_h) * 0.5;
-        let lang_en_rect = Rect::new(w - PAD_X - lang_btn_w, lang_y, lang_btn_w, lang_h);
-        let lang_tr_rect = Rect::new(lang_en_rect.x - lang_btn_w, lang_y, lang_btn_w, lang_h);
-        let report_w = if lang == Lang::Tr { 144.0 } else { 142.0 };
-        let report_rect = Rect::new(lang_tr_rect.x - 10.0 - report_w, lang_y, report_w, lang_h);
-
-        let lang_tr_btn = ButtonItem {
-            rect: lang_tr_rect,
-            label: "TR".into(),
-            action: ActionId::LangTr,
-            style: if lang == Lang::Tr {
+        let start = w - PAD_X - 5. * lang_btn_w;
+        let languages = Lang::ALL.map(|l| ButtonItem {
+            rect: Rect::new(
+                start + l as usize as f32 * lang_btn_w,
+                lang_y,
+                lang_btn_w,
+                lang_h,
+            ),
+            label: l.code().into(),
+            action: ActionId::Language(l),
+            style: if lang == l {
                 ButtonStyle::SegmentActive
             } else {
                 ButtonStyle::SegmentInactive
             },
             enabled: true,
-        };
-        let lang_en_btn = ButtonItem {
-            rect: lang_en_rect,
-            label: "EN".into(),
-            action: ActionId::LangEn,
-            style: if lang == Lang::En {
-                ButtonStyle::SegmentActive
-            } else {
-                ButtonStyle::SegmentInactive
-            },
-            enabled: true,
-        };
+        });
+        let report_rect = Rect::new(start - 158., lang_y, 148., lang_h);
         let report_btn = ButtonItem {
             rect: report_rect,
             label: s.report_device.into(),
@@ -737,11 +725,10 @@ impl UiLayout {
                 let cards = crate::hall::Mode::ALL.map(|mode| {
                     let top = y + mode as usize as f32 * 184.0;
                     let active = state.hall.active == Some(mode);
-                    let label = match (active, lang) {
-                        (true, Lang::Tr) => "Durdur",
-                        (false, Lang::Tr) => "Başlat",
-                        (true, _) => "Stop",
-                        _ => "Start",
+                    let label = if active {
+                        lang.pick(["Durdur", "Stop", "Stopp", "Стоп", "إيقاف"])
+                    } else {
+                        lang.pick(["Başlat", "Start", "Start", "Начать", "ابدأ"])
                     };
                     (
                         Rect::new(card_x, top, card_w, 172.0),
@@ -756,24 +743,30 @@ impl UiLayout {
                 });
                 let folder = ButtonItem {
                     rect: Rect::new(card_x + card_w - 196., y + 552., 196., 32.),
-                    label: if lang == Lang::Tr {
-                        "Günlükleri aç"
-                    } else {
-                        "Open logs"
-                    }
-                    .into(),
+                    label: lang
+                        .pick([
+                            "Günlükleri aç",
+                            "Open logs",
+                            "Protokolle",
+                            "Журналы",
+                            "فتح السجلات",
+                        ])
+                        .into(),
                     action: ActionId::HallFolder,
                     style: ButtonStyle::Secondary,
                     enabled: crate::hall::folder().is_some_and(|p| p.is_dir()),
                 };
                 let chrome = ButtonItem {
                     rect: Rect::new(card_x + card_w - 312., y + 14., 170., 32.),
-                    label: if lang == Lang::Tr {
-                        "Chrome testi"
-                    } else {
-                        "Chrome test"
-                    }
-                    .into(),
+                    label: lang
+                        .pick([
+                            "Chrome testi",
+                            "Chrome test",
+                            "Chrome-Test",
+                            "Тест Chrome",
+                            "اختبار Chrome",
+                        ])
+                        .into(),
                     action: ActionId::HallChrome,
                     style: ButtonStyle::Secondary,
                     enabled: !state.demo_mode && state.hall.active.is_none(),
@@ -826,8 +819,7 @@ impl UiLayout {
             scroll_y,
             header_rect,
             report_btn,
-            lang_tr_btn,
-            lang_en_btn,
+            languages,
             nav_rect,
             tabs,
             footer_rect,
@@ -857,7 +849,7 @@ impl UiLayout {
         }
 
         // Fixed header
-        for btn in [&self.lang_tr_btn, &self.lang_en_btn, &self.report_btn] {
+        for btn in self.languages.iter().chain([&self.report_btn]) {
             if btn.enabled && btn.rect.contains(px, py) {
                 return Some(HitResult::Action(btn.action.clone()));
             }
@@ -1079,14 +1071,12 @@ impl UiLayout {
                     Some(&p.tray_temp_btns[1]),
                     Some(&p.tray_temp_btns[2]),
                     Some(&p.swap_fans_btn),
-                    Some(&p.lang_tr_btn),
-                    Some(&p.lang_en_btn),
                     Some(&p.startup_btn),
                     Some(&p.start_min_btn),
                     Some(&p.close_tray_btn),
                     Some(&p.close_exit_btn),
                 ];
-                for btn in btns.into_iter().flatten() {
+                for btn in btns.into_iter().flatten().chain(&p.languages) {
                     if btn.enabled && btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(btn.action.clone()));
                     }
@@ -1781,7 +1771,10 @@ fn compute_profiles_page(
     let sel_w = (inner_w - 12.0) * 0.5;
     let ac_profile_btn = ButtonItem {
         rect: Rect::new(inner_x + 156.0, sel_y, (sel_w - 166.0).max(120.0), 30.0),
-        label: format!("{} ▾", state.settings.ac_profile_name),
+        label: format!(
+            "{} ▾",
+            i18n::profile_label(&state.settings.ac_profile_name, lang)
+        ),
         action: ActionId::CycleAcProfile,
         style: ButtonStyle::Secondary,
         enabled: state.settings.auto_switch_power,
@@ -1793,7 +1786,10 @@ fn compute_profiles_page(
             (sel_w - 166.0).max(120.0),
             30.0,
         ),
-        label: format!("{} ▾", state.settings.battery_profile_name),
+        label: format!(
+            "{} ▾",
+            i18n::profile_label(&state.settings.battery_profile_name, lang)
+        ),
         action: ActionId::CycleBatteryProfile,
         style: ButtonStyle::Secondary,
         enabled: state.settings.auto_switch_power,
@@ -2424,28 +2420,18 @@ fn compute_settings_page(
     // 2. General Settings Card
     let gen_y = y;
     let mut gcy = gen_y + 46.0;
-    let lang_tr_btn = ButtonItem {
-        rect: Rect::new(ctrl_x, gcy, 118.0, 28.0),
-        label: "Türkçe (TR)".into(),
-        action: ActionId::LangTr,
-        style: if lang == Lang::Tr {
+    let step = ((inner_w - 250.) / 5.).min(100.);
+    let languages = Lang::ALL.map(|l| ButtonItem {
+        rect: Rect::new(ctrl_x + l as usize as f32 * step, gcy, step - 4., 28.),
+        label: l.name().into(),
+        action: ActionId::Language(l),
+        style: if lang == l {
             ButtonStyle::SegmentActive
         } else {
             ButtonStyle::Secondary
         },
         enabled: true,
-    };
-    let lang_en_btn = ButtonItem {
-        rect: Rect::new(lang_tr_btn.rect.right() + 6.0, gcy, 118.0, 28.0),
-        label: "English (EN)".into(),
-        action: ActionId::LangEn,
-        style: if lang == Lang::En {
-            ButtonStyle::SegmentActive
-        } else {
-            ButtonStyle::Secondary
-        },
-        enabled: true,
-    };
+    });
     gcy += 40.0;
 
     let startup_btn = ButtonItem {
@@ -2525,8 +2511,7 @@ fn compute_settings_page(
             swap_fans_btn,
             preview_box,
             general_card,
-            lang_tr_btn,
-            lang_en_btn,
+            languages,
             startup_btn,
             start_min_btn,
             close_tray_btn,
@@ -2615,6 +2600,29 @@ mod tests {
     use crate::demo::DemoBackend;
     use crate::settings::UiSettings;
 
+    #[test]
+    fn all_languages_and_header_actions() {
+        let mut state = AppState::new(true, UiSettings::default(), false);
+        state.update_status(DemoBackend::new().status());
+        for lang in Lang::ALL {
+            state.settings.lang = lang;
+            let json = serde_json::to_string(&state.settings).unwrap();
+            assert_eq!(
+                serde_json::from_str::<UiSettings>(&json).unwrap().lang,
+                lang
+            );
+            for page in Page::ALL {
+                state.page = page;
+                let layout = UiLayout::compute(&state, 980., 740.);
+                for (btn, target) in layout.languages.iter().zip(Lang::ALL) {
+                    assert_eq!(
+                        layout.hit_test(&state, btn.rect.x + 5., btn.rect.y + 5.),
+                        Some(ActionId::Language(target))
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn all_eight_pages_compute_cleanly_and_hit_test_tabs() {
         let mut state = AppState::new(true, UiSettings::default(), false);

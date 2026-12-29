@@ -340,8 +340,8 @@ impl Diagnostics {
             self.record("user_blackout", None);
         }
     }
-    pub fn chrome(&mut self) {
-        self.chrome_failed = launch_chrome().is_none();
+    pub fn chrome(&mut self, lang: crate::i18n::Lang) {
+        self.chrome_failed = launch_chrome(lang).is_none();
         self.record(
             if self.chrome_failed {
                 "chrome_unavailable"
@@ -431,7 +431,7 @@ impl Diagnostics {
         self.record("load", mhz);
     }
 }
-fn launch_chrome() -> Option<()> {
+fn launch_chrome(lang: crate::i18n::Lang) -> Option<()> {
     let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .iter()
         .filter_map(std::env::var_os)
@@ -442,7 +442,23 @@ fn launch_chrome() -> Option<()> {
     let page = dir.join(format!("chrome-{}.html", stamp()));
     File::create_new(&page)
         .ok()?
-        .write_all(include_bytes!("hall-chrome.html"))
+        .write_all(
+            include_str!("hall-chrome.html")
+                .replacen(
+                    "<html lang=\"tr\">",
+                    &format!(
+                        "<html lang=\"{}\" dir=\"{}\">",
+                        lang.code().to_ascii_lowercase(),
+                        if lang == crate::i18n::Lang::Ar {
+                            "rtl"
+                        } else {
+                            "ltr"
+                        }
+                    ),
+                    1,
+                )
+                .as_bytes(),
+        )
         .ok()?;
     std::process::Command::new(exe)
         .arg("--new-window")

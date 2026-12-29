@@ -492,7 +492,7 @@ impl AppWindow {
                 if self.state.hall.active.is_none() {
                     self.dispatch_action(ActionId::Hall(crate::hall::Mode::Observe));
                     if self.state.hall.active.is_some() {
-                        self.state.hall.chrome();
+                        self.state.hall.chrome(self.state.lang());
                     }
                 }
             }
@@ -522,17 +522,9 @@ impl AppWindow {
                     self.invalidate();
                 }
             }
-            ActionId::LangTr => {
-                if self.state.settings.lang != Lang::Tr {
-                    self.state.settings.lang = Lang::Tr;
-                    self.persist_settings();
-                    self.sync_titles_and_tray();
-                    self.invalidate();
-                }
-            }
-            ActionId::LangEn => {
-                if self.state.settings.lang != Lang::En {
-                    self.state.settings.lang = Lang::En;
+            ActionId::Language(lang) => {
+                if self.state.settings.lang != lang {
+                    self.state.settings.lang = lang;
                     self.persist_settings();
                     self.sync_titles_and_tray();
                     self.invalidate();

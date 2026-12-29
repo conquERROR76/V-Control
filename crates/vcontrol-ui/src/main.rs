@@ -41,11 +41,9 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> LaunchConfig {
             "--demo-locked" => demo_locked = true,
             "--lang" => {
                 if let Some(val) = iter.next() {
-                    if val.eq_ignore_ascii_case("en") {
-                        initial_lang = Some(Lang::En);
-                    } else if val.eq_ignore_ascii_case("tr") {
-                        initial_lang = Some(Lang::Tr);
-                    }
+                    initial_lang = Lang::ALL
+                        .into_iter()
+                        .find(|l| val.eq_ignore_ascii_case(l.code()));
                 }
             }
             "--page" => {
@@ -125,6 +123,14 @@ mod tests {
         assert!(!cfg.demo_mode);
         assert!(!cfg.start_minimized);
         assert_eq!(cfg.initial_lang, None);
+        for lang in Lang::ALL {
+            let cfg = parse_args([
+                "vcontrol-ui".into(),
+                "--lang".into(),
+                lang.code().to_ascii_lowercase(),
+            ]);
+            assert_eq!(cfg.initial_lang, Some(lang));
+        }
         assert_eq!(cfg.initial_page, None);
 
         let cfg = parse_args([

@@ -2,7 +2,7 @@
 
 # V-Control.
 
-HP Victus ve OMEN için Türkçe ve İngilizce Windows kontrol paneli. Fanları ve güç profillerini yönetir, kapak ve ekran olaylarını izler. Özel bir çekirdek sürücüsü kurmaz.
+HP Victus ve OMEN için Türkçe, İngilizce, Almanca, Rusça ve Arapça Windows kontrol paneli. Fanları ve güç profillerini yönetir, kapak ve ekran olaylarını izler. Özel bir çekirdek sürücüsü kurmaz.
 
 **[v0.0.1 indir](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.1)** · [Hall rehberi](docs/HALL.md) · [HP yazılımları](docs/HP-BLOATWARE.md) · [Geri bildirim](https://github.com/conquERROR76/V-Control/issues) · [Buy Me a Coffee](https://buymeacoffee.com/bykyo)
 
