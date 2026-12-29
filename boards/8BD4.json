@@ -1,0 +1,43 @@
+{
+  "board_id": "8BD4",
+  "marketing_name": "HP Victus 16-s0xxx (AMD Ryzen 7000 + NVIDIA RTX)",
+  "verified_bios_versions": ["F.32"],
+  "write_verified": false,
+  "verified_features": [],
+  "read_only_default": true,
+  "wmi": {
+    "namespace": "root\\wmi",
+    "bios_class": "hpqBIntM",
+    "event_class": "hpqBEvnt",
+    "omen_key_event": {
+      "event_id": 29,
+      "event_data": 8613
+    },
+    "command_group": "0x20008",
+    "keyboard_command_group": "0x20009",
+    "opcodes": {
+      "get_fan_count": "0x10",
+      "set_thermal_policy": "0x1A",
+      "get_gpu_power": "0x21",
+      "set_gpu_power": "0x22",
+      "get_temp": "0x23",
+      "set_max_fan": "0x27",
+      "get_system_design_data": "0x28",
+      "get_fan_level": "0x2D",
+      "set_fan_level": "0x2E",
+      "get_fan_table": "0x2F",
+      "gpu_mode": "0x52"
+    }
+  },
+  "safety": {
+    "forbid_zero_rpm_write": true,
+    "min_manual_rpm": 2000,
+    "max_manual_rpm": 6100,
+    "cpu_override_c": 90,
+    "gpu_override_c": 84,
+    "keep_alive_seconds": 45,
+    "ec_watchdog_timeout_seconds": 120,
+    "verify_rpm_after_write": true,
+    "notes": "Known community reports on 8BD4 for fan stall on SetFanLevel(0,0) and 15-20s override drops. Requires elevated --probe and live `vcontrol-service verify` before unlocking writes."
+  }
+}

@@ -1,0 +1,29 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>V-Control · Chrome</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0d0f;color:#f5f5f7;font:17px/1.5 "Segoe UI",sans-serif}main{max-width:1100px;margin:5vh auto;padding:0 5vw}header,section{display:flex;align-items:center;justify-content:space-between;gap:1em}b,time{color:#fd0}h1{font-size:clamp(28px,5vw,60px);letter-spacing:-.04em;margin:25px 0 8px}p{color:#bcbcc6}canvas{width:100%;height:32vh;background:#18181d;border-radius:20px}button{border:0;border-radius:8px;padding:12px 20px;background:#fd0;font:inherit;font-weight:600;cursor:pointer}time{font:600 28px Consolas}progress{width:100%;accent-color:#fd0}#feed{height:85px;overflow:hidden;color:#a1a1aa}article{padding:12px;border-bottom:1px solid #282832}
+</style><main><header><b>V-Control. &nbsp; / &nbsp; HALL</b><time>00:00</time></header>
+<h1>Chrome · Görüntü testi</h1><p>Kapağı açık tut. Ekran ve klavye ışığı birlikte kesilirse görüntü dönünce V-Control’da gösterilen Ctrl + Alt + F8 kısayoluyla işaretle.</p>
+<canvas width="1600" height="520"></canvas><progress max="600" value="0"></progress>
+<section><h2 id="phase">Hazır</h2><button>Durdur</button></section><div id="feed"></div>
+<p>10 dakika · Yerel sayfa · Ağ bağlantısı gerekmez. Sekmeyi önde tut. Sayfayı kapatmak görüntü yükünü durdurur. V-Control olayları ayrıca izler.</p></main>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas'),x=c.getContext('2d'),start=performance.now(),feed=$('#feed');
+for(let i=0;i<36;i++){let item=document.createElement('article');item.textContent='V-Control    /    '+String(i+1).padStart(2,'0')+'      ·      '+['Kapak durumu','Ekran gücü','Uyku ve uyanma'][i%3];feed.append(item)}
+let id,previous=-1;
+function stop(){cancelAnimationFrame(id);$('#phase').textContent='Görüntü testi sona erdi';$('button').disabled=true;feed.scrollTop=0}
+$('button').onclick=stop;
+function frame(now){
+ const t=(now-start)/1000,s=Math.floor(t),k=Math.floor(t%60/15);
+ if(t>=600){stop();return}
+ if(previous!==s){$('time').textContent=[Math.floor(s/60),s%60].map(v=>String(v).padStart(2,'0')).join(':');$('progress').value=s;
+ $('#phase').textContent=['Sabit görüntü','Sayfa kaydırma','Canvas çizimi','Birleşik yük'][k];previous=s}
+ if(k===1||k===3)feed.scrollTop=(1-Math.cos(t*1.5))*700;
+ if(k>=2||x.last!==k){
+ x.last=k;x.fillStyle='#18181d';x.fillRect(0,0,1600,520);
+ for(let j=0;j<32;j++){x.beginPath();x.strokeStyle=j===0?'#ffdd00':'#464650';x.lineWidth=j===0?6:2;
+ for(let i=0;i<=1600;i+=3){let y=220+j*4+105*Math.sin(i*.007+t*2+j*.11)*Math.sin(i*.002);x.lineTo(i,y)}x.stroke()}}
+ id=requestAnimationFrame(frame)}
+id=requestAnimationFrame(frame)
+</script></html>
