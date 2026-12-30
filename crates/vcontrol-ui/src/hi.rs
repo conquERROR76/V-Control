@@ -26,6 +26,7 @@ pub(super) const TEXT: Strings = Strings {
     status_demo: "डेमो डेटा",
     report_device: "डिवाइस रिपोर्ट करें",
     retry_connect: "पुनः प्रयास",
+    start_service: "सेवा शुरू करें",
     dismiss: "बंद करें",
     offline_title: "VControlSvc सेवा चल नहीं रही है",
     offline_body: "सेंसर पढ़ने या HP सेवाएँ प्रबंधित करने के लिए VControlSvc सेवा का चलना आवश्यक है। इस UI को एडमिन अधिकार नहीं चाहिए।",

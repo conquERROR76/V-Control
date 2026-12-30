@@ -25,6 +25,7 @@ pub(super) const TEXT: Strings = Strings {
     status_demo: "بيانات تجريبية",
     report_device: "تقرير الجهاز",
     retry_connect: "إعادة المحاولة",
+    start_service: "تشغيل الخدمة",
     dismiss: "إغلاق",
     offline_title: "خدمة VControlSvc متوقفة",
     offline_body:

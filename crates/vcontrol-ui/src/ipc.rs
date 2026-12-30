@@ -3,8 +3,10 @@
 //! server-owner verification (SYSTEM or Administrators).
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use vcontrol_core::protocol::{self, ErrorCode, Request, Response, Status};
 
 use crate::demo::DemoBackend;
@@ -14,9 +16,9 @@ use windows::core::PCWSTR;
 #[cfg(windows)]
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE,
-    ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_PIPE_BUSY, GENERIC_READ,
-    GENERIC_WRITE, HANDLE, HLOCAL, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT,
-    WPARAM,
+    ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_PIPE_BUSY,
+    ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, HLOCAL, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 #[cfg(windows)]
 use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
@@ -33,11 +35,19 @@ use windows::Win32::Storage::FileSystem::{
 #[cfg(windows)]
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 #[cfg(windows)]
+use windows::Win32::System::Services::{
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, StartServiceW,
+    SC_MANAGER_CONNECT, SERVICE_PAUSED, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_STOP_PENDING,
+};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 #[cfg(windows)]
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SW_HIDE, WM_APP};
 
 pub const WM_APP_IPC_EVENT: u32 = WM_APP + 1;
 
@@ -45,6 +55,11 @@ const CONNECT_TIMEOUT_MS: u32 = 1_500;
 const IO_TIMEOUT_MS: u32 = 3_500;
 const PROBE_TIMEOUT_MS: u32 = 12_000;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const SERVICE_NAME: &str = "VControlSvc";
+const WATCHDOG_SERVICE_NAME: &str = "VControlWatchdog";
+const SILENT_AUTOSTART_COOLDOWN: Duration = Duration::from_secs(6);
+const PIPE_WAKE_WAIT: Duration = Duration::from_millis(3_500);
+const ELEVATED_HELPER_TIMEOUT_MS: u32 = 20_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionTag {
@@ -62,6 +77,7 @@ pub enum ActionTag {
 
 pub enum IpcCommand {
     PollStatus,
+    EnsureServiceRunning,
     RunAction { tag: ActionTag, request: Request },
     DisableRecommended { names: Vec<String> },
     RunProbe,
@@ -173,6 +189,7 @@ fn worker_loop(
     } else {
         None
     };
+    let mut last_silent_autostart: Option<Instant> = None;
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -190,33 +207,47 @@ fn worker_loop(
                 }
             }
             IpcCommand::PollStatus => {
-                let res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
-                match res {
-                    Ok(Response::Status(status)) => {
-                        push_event(hwnd_raw, &inbox, IpcEvent::StatusUpdated(status));
-                    }
-                    Ok(Response::Error { message, .. }) => {
-                        push_event(hwnd_raw, &inbox, IpcEvent::TransportError(message));
-                    }
-                    Ok(_) => {
-                        push_event(
-                            hwnd_raw,
-                            &inbox,
-                            IpcEvent::TransportError("Unexpected response to GetStatus".into()),
-                        );
-                    }
-                    Err(PipeError::ServiceNotRunning(msg)) => {
-                        push_event(hwnd_raw, &inbox, IpcEvent::ServiceNotRunning(msg));
-                    }
-                    Err(PipeError::SecurityRejected(msg)) => {
-                        push_event(hwnd_raw, &inbox, IpcEvent::SecurityRejected(msg));
-                    }
-                    Err(
-                        PipeError::Timeout(msg) | PipeError::Protocol(msg) | PipeError::Os(msg),
-                    ) => {
-                        push_event(hwnd_raw, &inbox, IpcEvent::TransportError(msg));
+                let mut res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
+                if matches!(res, Err(PipeError::ServiceNotRunning(_))) && demo.is_none() {
+                    let should_try = last_silent_autostart
+                        .is_none_or(|t| t.elapsed() >= SILENT_AUTOSTART_COOLDOWN);
+                    if should_try {
+                        last_silent_autostart = Some(Instant::now());
+                        if matches!(
+                            try_start_service_silently(),
+                            ScmStartOutcome::StartedOrPending | ScmStartOutcome::AlreadyRunning
+                        ) && wait_for_pipe(PIPE_WAKE_WAIT)
+                        {
+                            res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
+                        }
                     }
                 }
+                emit_status_result(hwnd_raw, &inbox, res);
+            }
+            IpcCommand::EnsureServiceRunning => {
+                if demo.is_some() {
+                    let res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
+                    emit_status_result(hwnd_raw, &inbox, res);
+                    continue;
+                }
+                // 1. Try silent non-UAC start first (works whenever installed with our service DACL).
+                let silent = try_start_service_silently();
+                if matches!(
+                    silent,
+                    ScmStartOutcome::StartedOrPending | ScmStartOutcome::AlreadyRunning
+                ) && wait_for_pipe(PIPE_WAKE_WAIT)
+                {
+                    let res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
+                    emit_status_result(hwnd_raw, &inbox, res);
+                    continue;
+                }
+                // 2. Fall back to elevated `vcontrol-service.exe ensure-running` (installs or starts).
+                if run_elevated_ensure_service() {
+                    let _ = wait_for_pipe(PIPE_WAKE_WAIT);
+                }
+                last_silent_autostart = Some(Instant::now());
+                let res = dispatch(&mut demo, Request::GetStatus, IO_TIMEOUT_MS);
+                emit_status_result(hwnd_raw, &inbox, res);
             }
             IpcCommand::RunAction { tag, request } => {
                 let action_res = match dispatch(&mut demo, request, IO_TIMEOUT_MS) {
@@ -298,6 +329,203 @@ fn worker_loop(
             }
         }
     }
+}
+
+fn emit_status_result(
+    hwnd_raw: isize,
+    inbox: &Arc<Mutex<VecDeque<IpcEvent>>>,
+    res: Result<Response, PipeError>,
+) {
+    match res {
+        Ok(Response::Status(status)) => {
+            push_event(hwnd_raw, inbox, IpcEvent::StatusUpdated(status));
+        }
+        Ok(Response::Error { message, .. }) => {
+            push_event(hwnd_raw, inbox, IpcEvent::TransportError(message));
+        }
+        Ok(_) => {
+            push_event(
+                hwnd_raw,
+                inbox,
+                IpcEvent::TransportError("Unexpected response to GetStatus".into()),
+            );
+        }
+        Err(PipeError::ServiceNotRunning(msg)) => {
+            push_event(hwnd_raw, inbox, IpcEvent::ServiceNotRunning(msg));
+        }
+        Err(PipeError::SecurityRejected(msg)) => {
+            push_event(hwnd_raw, inbox, IpcEvent::SecurityRejected(msg));
+        }
+        Err(PipeError::Timeout(msg) | PipeError::Protocol(msg) | PipeError::Os(msg)) => {
+            push_event(hwnd_raw, inbox, IpcEvent::TransportError(msg));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScmStartOutcome {
+    StartedOrPending,
+    AlreadyRunning,
+    NeedsElevation,
+    NotInstalled,
+}
+
+#[cfg(windows)]
+fn try_start_service_silently() -> ScmStartOutcome {
+    unsafe {
+        let Ok(scm) = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) else {
+            return ScmStartOutcome::NeedsElevation;
+        };
+
+        let outcome = start_named_service_silently(scm, SERVICE_NAME);
+        if matches!(
+            outcome,
+            ScmStartOutcome::StartedOrPending | ScmStartOutcome::AlreadyRunning
+        ) {
+            let _ = start_named_service_silently(scm, WATCHDOG_SERVICE_NAME);
+        }
+
+        let _ = CloseServiceHandle(scm);
+        outcome
+    }
+}
+
+#[cfg(windows)]
+unsafe fn start_named_service_silently(
+    scm: windows::Win32::System::Services::SC_HANDLE,
+    name: &str,
+) -> ScmStartOutcome {
+    let wide = to_wide_null(name);
+    let (svc, can_start) = match OpenServiceW(
+        scm,
+        PCWSTR(wide.as_ptr()),
+        SERVICE_QUERY_STATUS | SERVICE_START,
+    ) {
+        Ok(h) => (h, true),
+        Err(_) => {
+            let err = GetLastError();
+            if err == ERROR_SERVICE_DOES_NOT_EXIST {
+                return ScmStartOutcome::NotInstalled;
+            }
+            match OpenServiceW(scm, PCWSTR(wide.as_ptr()), SERVICE_QUERY_STATUS) {
+                Ok(h) => (h, false),
+                Err(_) => {
+                    return if GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST {
+                        ScmStartOutcome::NotInstalled
+                    } else {
+                        ScmStartOutcome::NeedsElevation
+                    };
+                }
+            }
+        }
+    };
+
+    let mut status = SERVICE_STATUS::default();
+    let queried = QueryServiceStatus(svc, &mut status).is_ok();
+    let result = if !queried {
+        ScmStartOutcome::NeedsElevation
+    } else if status.dwCurrentState == SERVICE_RUNNING {
+        ScmStartOutcome::AlreadyRunning
+    } else if status.dwCurrentState == SERVICE_START_PENDING {
+        ScmStartOutcome::StartedOrPending
+    } else if matches!(
+        status.dwCurrentState,
+        SERVICE_STOPPED | SERVICE_STOP_PENDING | SERVICE_PAUSED
+    ) {
+        if !can_start {
+            ScmStartOutcome::NeedsElevation
+        } else if StartServiceW(svc, None).is_ok() {
+            ScmStartOutcome::StartedOrPending
+        } else {
+            let err = GetLastError();
+            if err == ERROR_SERVICE_ALREADY_RUNNING {
+                ScmStartOutcome::AlreadyRunning
+            } else {
+                ScmStartOutcome::NeedsElevation
+            }
+        }
+    } else {
+        ScmStartOutcome::NeedsElevation
+    };
+
+    let _ = CloseServiceHandle(svc);
+    result
+}
+
+#[cfg(windows)]
+fn wait_for_pipe(timeout: Duration) -> bool {
+    let pipe_wide = to_wide_null(protocol::PIPE_NAME);
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if unsafe { WaitNamedPipeW(PCWSTR(pipe_wide.as_ptr()), 200) }.as_bool() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
+    false
+}
+
+#[cfg(windows)]
+fn find_service_exe() -> Option<PathBuf> {
+    if let Ok(cur) = std::env::current_exe() {
+        let sibling = cur.with_file_name("vcontrol-service.exe");
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        let installed = PathBuf::from(pf)
+            .join("V-Control")
+            .join("vcontrol-service.exe");
+        if installed.is_file() {
+            return Some(installed);
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn run_elevated_ensure_service() -> bool {
+    let Some(exe) = find_service_exe() else {
+        return false;
+    };
+    let verb = to_wide_null("runas");
+    let file = to_wide_null(&exe.to_string_lossy());
+    let params = to_wide_null("ensure-running");
+    let mut sei = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    unsafe {
+        if ShellExecuteExW(&mut sei).is_err() {
+            return false;
+        }
+        if !sei.hProcess.is_invalid() && sei.hProcess != HANDLE::default() {
+            let _ = WaitForSingleObject(sei.hProcess, ELEVATED_HELPER_TIMEOUT_MS);
+            let _ = CloseHandle(sei.hProcess);
+        }
+        true
+    }
+}
+
+#[cfg(not(windows))]
+fn try_start_service_silently() -> ScmStartOutcome {
+    ScmStartOutcome::NotInstalled
+}
+
+#[cfg(not(windows))]
+fn wait_for_pipe(_timeout: Duration) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn run_elevated_ensure_service() -> bool {
+    false
 }
 
 fn pipe_error_text(err: PipeError) -> String {

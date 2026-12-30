@@ -26,6 +26,7 @@ pub(super) const TEXT: Strings = Strings {
     status_demo: "Données démo",
     report_device: "Signaler l’appareil",
     retry_connect: "Réessayer",
+    start_service: "Démarrer le service",
     dismiss: "Fermer",
     offline_title: "Le service VControlSvc n’est pas démarré",
     offline_body: "Le service VControlSvc doit être actif pour lire les capteurs ou gérer les services HP. Cette interface ne nécessite aucun droit administrateur.",

@@ -26,6 +26,7 @@ pub(super) const TEXT: Strings = Strings {
     status_demo: "演示数据",
     report_device: "报告设备",
     retry_connect: "重试",
+    start_service: "启动服务",
     dismiss: "关闭",
     offline_title: "VControlSvc 服务未运行",
     offline_body: "读取传感器或管理 HP 服务需要 VControlSvc 后台服务运行。本界面无需管理员权限。",

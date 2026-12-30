@@ -265,6 +265,7 @@ pub struct AppState {
     pub busy: bool,
     pub modal: ModalState,
     pub toast: Option<Toast>,
+    pub offline_banner_dismissed: bool,
     pub scroll_y: f32,
 
     // Fan editor state (arrays are indexed by firmware fan index 0/1)
@@ -332,6 +333,7 @@ impl AppState {
             busy: false,
             modal: ModalState::None,
             toast: None,
+            offline_banner_dismissed: false,
             scroll_y: 0.0,
             fan_mode_tab: FanModeTab::Auto,
             manual_rpm: [3200, 3200],
@@ -397,6 +399,7 @@ impl AppState {
         self.status = Some(status);
         if !self.demo_mode {
             self.connection = ConnectionState::Connected;
+            self.offline_banner_dismissed = false;
         }
     }
 

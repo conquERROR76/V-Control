@@ -26,6 +26,7 @@ pub(super) const TEXT: Strings = Strings {
     status_demo: "Demo podatki",
     report_device: "Prijavi napravo",
     retry_connect: "Poskusi znova",
+    start_service: "Zaženi storitev",
     dismiss: "Zapri",
     offline_title: "Storitev VControlSvc ne teče",
     offline_body: "Za branje telemetrije in upravljanje storitev HP mora teči storitev VControlSvc. Ta vmesnik ne potrebuje skrbniških pravic.",

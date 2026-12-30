@@ -56,6 +56,16 @@ pub const OMEN_EVENT_SDDL: &str = "D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x0
 /// - Built-in Administrators (`BA`) full control
 pub const ADMIN_DIR_SDDL: &str = "D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)";
 
+/// Windows Service DACL for `VControlSvc` and `VControlWatchdog`:
+/// - LocalSystem (`SY`): full service control
+/// - Built-in Administrators (`BA`): full control
+/// - Interactive Users (`IU`): query config/status + `RP` (`SERVICE_START`) ONLY so
+///   the unprivileged UI can silently start a stopped service without UAC, while
+///   stopping, deleting, or reconfiguring remains strictly Administrator/SYSTEM-only.
+/// - Service Logon (`SU`): standard query access
+pub const SERVICE_DACL_SDDL: &str =
+    "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
 /// RAII wrapper around a security descriptor allocated by Windows (`LocalFree`).
 pub struct OwnedSecurityDescriptor {
     raw: PSECURITY_DESCRIPTOR,
@@ -84,6 +94,42 @@ impl OwnedSecurityDescriptor {
             lpSecurityDescriptor: self.raw.0,
             bInheritHandle: false.into(),
         }
+    }
+
+    pub fn raw(&self) -> PSECURITY_DESCRIPTOR {
+        self.raw
+    }
+}
+
+/// Applies `SERVICE_DACL_SDDL` to an installed Windows service so Interactive Users
+/// can query and start it silently without UAC, while stop/delete/config stay admin-only.
+pub fn apply_service_start_dacl(service_name: &str) -> Result<(), String> {
+    use windows::Win32::Security::DACL_SECURITY_INFORMATION;
+    use windows::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, SetServiceObjectSecurity,
+        SC_MANAGER_CONNECT,
+    };
+    const WRITE_DAC_ACCESS: u32 = 0x0004_0000;
+
+    let sd = OwnedSecurityDescriptor::from_sddl(SERVICE_DACL_SDDL)?;
+    let wide_name = to_wide_null(service_name);
+
+    // SAFETY: Handles are validated and closed before returning; `sd` outlives `SetServiceObjectSecurity`.
+    unsafe {
+        let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
+            .map_err(|e| format!("OpenSCManagerW failed: {e}"))?;
+        let svc_res = OpenServiceW(scm, PCWSTR(wide_name.as_ptr()), WRITE_DAC_ACCESS);
+        let svc = match svc_res {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = CloseServiceHandle(scm);
+                return Err(format!("OpenServiceW({service_name}, WRITE_DAC) failed: {e}"));
+            }
+        };
+        let sec_res = SetServiceObjectSecurity(svc, DACL_SECURITY_INFORMATION, sd.raw());
+        let _ = CloseServiceHandle(svc);
+        let _ = CloseServiceHandle(scm);
+        sec_res.map_err(|e| format!("SetServiceObjectSecurity({service_name}) failed: {e}"))
     }
 }
 
@@ -633,5 +679,6 @@ mod tests {
         assert!(OwnedSecurityDescriptor::from_sddl(PIPE_SDDL).is_ok());
         assert!(OwnedSecurityDescriptor::from_sddl(OMEN_EVENT_SDDL).is_ok());
         assert!(OwnedSecurityDescriptor::from_sddl(ADMIN_DIR_SDDL).is_ok());
+        assert!(OwnedSecurityDescriptor::from_sddl(SERVICE_DACL_SDDL).is_ok());
     }
 }

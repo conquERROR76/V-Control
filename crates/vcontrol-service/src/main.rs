@@ -412,12 +412,13 @@ fn print_usage() {
     eprintln!(
         "V-Control Service & CLI ({})\n\
          Service management (elevated):\n\
-           vcontrol-service install      Install VControlSvc + VControlWatchdog under Program Files\n\
-           vcontrol-service uninstall    Stop and uninstall both Windows services\n\
-           vcontrol-service verify       Interactive per-feature hardware verification\n\
-           vcontrol-service run-console  Run in foreground for development\n\
-           vcontrol-service --probe      Print read-only hardware/WMI JSON report (no personal data)\n\
-           vcontrol-service              Run as Windows Service (started by SCM)\n\
+           vcontrol-service install        Install VControlSvc + VControlWatchdog under Program Files\n\
+           vcontrol-service ensure-running Ensure both services are installed and running\n\
+           vcontrol-service uninstall      Stop and uninstall both Windows services\n\
+           vcontrol-service verify         Interactive per-feature hardware verification\n\
+           vcontrol-service run-console    Run in foreground for development\n\
+           vcontrol-service --probe        Print read-only hardware/WMI JSON report (no personal data)\n\
+           vcontrol-service                Run as Windows Service (started by SCM)\n\
          \n\
          Pipe CLI client (unprivileged, for scripting):\n\
            vcontrol-service status [--json]\n\
@@ -437,6 +438,7 @@ fn main() {
 
     let result = match cmd {
         Some("install") => install::install_services(),
+        Some("ensure-running") | Some("start") => install::ensure_services_running(),
         Some("uninstall") => install::uninstall_services(),
         Some("run-console") => run_console(),
         Some("--probe") | Some("probe") => run_probe_cli(),

@@ -38,6 +38,6 @@
     <text x="130" y="656" font-size="44" fill="#C5C5CC">Fanlar, güç profilleri, Hall analizi ve Lab</text>
     <path d="M130 898 H1790" stroke="#34343B" stroke-width="2"/>
     <text x="130" y="967" font-size="29" letter-spacing="4">WINDOWS   /   RUST</text>
-    <text x="1790" y="967" font-size="32" text-anchor="end" font-weight="700" fill="#FFDD00">v0.0.5</text>
+    <text x="1790" y="967" font-size="32" text-anchor="end" font-weight="700" fill="#FFDD00">v0.0.6</text>
   </g>
 </svg>

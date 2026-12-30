@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.5" width="100%" />
+  <img src="docs/images/banner.svg" alt="V-Control · bykyo v0.0.6" width="100%" />
 </p>
 
 # V-Control.
@@ -8,7 +8,7 @@
 *Driverless, 12-language Windows control, diagnostics, and power automation suite for HP Victus & OMEN.*
 
 <p>
-  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.5"><img src="https://img.shields.io/badge/Release-v0.0.5-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.5" /></a>
+  <a href="https://github.com/conquERROR76/V-Control/releases/tag/v0.0.6"><img src="https://img.shields.io/badge/Release-v0.0.6-FFDD00?style=for-the-badge&labelColor=0D0D0F" alt="Release v0.0.6" /></a>
   <img src="https://img.shields.io/badge/Theme-bykyo_Brand-FFDD00?style=for-the-badge&labelColor=18181D" alt="bykyo Brand Theme" />
   <img src="https://img.shields.io/badge/Languages-12_(TR|EN|DE|RU|AR|SL|ES|ZH|PT|PT--BR|FR|HI)-F5F5F7?style=for-the-badge&labelColor=18181D" alt="12 Languages" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5F5F7?style=for-the-badge&labelColor=0D0D0F" alt="License MIT" /></a>
@@ -32,13 +32,14 @@
 
 ## Hızlı başlangıç
 
-1. [v0.0.5 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.5) sayfasından **V-Control-v0.0.5-windows-x64.zip** paketini indir ve yeni bir klasöre çıkar. Paket dijital imzasızdır; `V-Control-v0.0.5-windows-x64.zip.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
-2. **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları için** doğrudan `vcontrol-ui.exe` dosyasını aç. Bu araçlar yönetici izni veya kurulu V-Control servisi istemez.
-3. **Donanım kontrolü ve HP servis yönetimi (UnbloatHP) için** `kur.cmd` dosyasını çalıştırıp yönetici iznini onayla. Kaldırmadan önce HP servislerini **Tümünü Geri Al** ile geri yükle, ardından `kaldir.cmd` çalıştır.
+1. [v0.0.6 Releases](https://github.com/conquERROR76/V-Control/releases/tag/v0.0.6) sayfasından **`V-Control-v0.0.6-Setup.exe`** kurulum dosyasını indir ve çalıştır. Kurulum dosyası dijital imzasızdır; `V-Control-v0.0.6-Setup.exe.sha256` dosyasıyla bütünlüğünü doğrulayabilirsin.
+2. **Kurulum sihirbazı** `VControlSvc` ve `VControlWatchdog` arka plan servislerini otomatik olarak kurup başlatır, Başlat Menüsü / masaüstü kısayollarını oluşturur, isteğe bağlı olarak Windows başlangıcında sistem tepsisinde açılmayı ayarlar ve **Windows Uygulamalar ve Özellikler** bölümüne temiz kaldırma kaydı ekler.
+3. **Kaldırmadan önce:** HP servislerini devre dışı bıraktıysan (UnbloatHP), uygulamadan **Tümünü Geri Al** seçeneğiyle servisleri geri yükle; ardından Windows **Ayarlar → Uygulamalar** üzerinden V-Control'ü kaldırabilirsin.
+4. *(İsteğe bağlı taşınabilir kullanım)* Sadece **Hall testleri, Kara Kutu, Servis Raporu ve Windows araçları** için yönetici izni veya kurulu servis gerekmez; taşınabilir paketteki `vcontrol-ui.exe` doğrudan çalıştırılabilir.
 
 ## Lab — Teşhis, güç ve kişiselleştirme
 
-**v0.0.5** sürümüyle birlikte **12 anakartlı HP Victus / OMEN veritabanı** (`boards/*.json`, tümü yerel doğrulama yapılana kadar güvenli salt-okunur), **klavye başındaki kullanıcıya göre Sol/Sağ fan yönü** (sol el = Sol Fan, sağ el = Sağ Fan + tek tıkla ters çevirme), **opsiyonel ve sessiz indirme yapmayan GitHub Releases güncelleme kontrolü** ve **atomik ayar kaydı** eklendi. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
+**v0.0.6** sürümüyle birlikte **resmi Windows Setup kurulum sihirbazı** (`V-Control-v0.0.6-Setup.exe`), **`VControlSvc` + `VControlWatchdog` için UAC'siz sessiz otomatik başlatma** ve tek tıkla servis kurtarma eklendi. **v0.0.5** ile gelen **12 anakartlı HP Victus / OMEN veritabanı** (`boards/*.json`, tümü yerel doğrulama yapılana kadar güvenli salt-okunur), **klavye başındaki kullanıcıya göre Sol/Sağ fan yönü** (sol el = Sol Fan, sağ el = Sağ Fan + tek tıkla ters çevirme), **opsiyonel ve sessiz indirme yapmayan GitHub Releases güncelleme kontrolü** ve **atomik ayar kaydı** da dahildir. **Lab** sekmesi, HP Victus ve OMEN cihazlarda sık yaşanan sorunları teşhis etme, güç tüketimini yönetme ve günlük otomasyon kurma araçlarını tek ekranda toplar. Ayrıntılı kullanım için [Lab Rehberi](docs/LAB.md).
 
 ![V-Control v0.0.3 Lab sekmesi](docs/images/lab-v003.png)
 
@@ -106,12 +107,14 @@ flowchart LR
 
 ## Derleme
 
-Windows x64 üzerinde Rust MSVC araç zinciriyle:
+Windows x64 üzerinde Rust MSVC araç zinciri ve [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) ile:
 
 ```powershell
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 ```
+
+Paketleme betiği `dist\V-Control-v0.0.6-Setup.exe` kurulum dosyasını ve `.sha256` doğrulama özetini üretir (isteğe bağlı taşınabilir arşiv için `-IncludeZip` parametresi eklenebilir).
 
 [Lab rehberi](docs/LAB.md) · [Hall rehberi](docs/HALL.md) · [HP yazılımları](docs/HP-BLOATWARE.md) · [Servis ayrıntıları](docs/SERVICE.md) · [MIT lisansı](LICENSE)

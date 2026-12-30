@@ -25,6 +25,7 @@ pub(super) const TEXT:Strings=Strings {
     status_demo: "Demodaten",
     report_device: "Gerätebericht",
     retry_connect: "Erneut",
+    start_service: "Dienst starten",
     dismiss: "Schließen",
     offline_title: "VControlSvc läuft nicht",
     offline_body: "Für Messwerte und HP-Dienste muss VControlSvc laufen. Die Oberfläche benötigt keine Administratorrechte.",

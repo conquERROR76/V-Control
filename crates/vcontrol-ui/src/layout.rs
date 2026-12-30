@@ -109,6 +109,8 @@ pub enum ActionId {
     OpenLanguageMenu,
     ReportDevice,
     RetryConnect,
+    StartService,
+    DismissOfflineBanner,
     DismissToast,
     DemoToggleOverride,
     DemoToggleLocked,
@@ -639,14 +641,33 @@ impl UiLayout {
 
         // 2. Service offline / security banner
         let connection_banner = match &state.connection {
-            ConnectionState::ServiceNotRunning(_) if state.page == Page::Hall => None,
+            ConnectionState::ServiceNotRunning(_)
+                if state.offline_banner_dismissed
+                    || matches!(state.page, Page::Hall | Page::Lab | Page::Settings) =>
+            {
+                None
+            }
             ConnectionState::ServiceNotRunning(_) => {
                 let bh = 66.0;
                 let rect = Rect::new(card_x, y, card_w, bh);
-                let btn = ButtonItem {
-                    rect: Rect::new(rect.right() - 124.0, rect.y + 18.0, 110.0, 30.0),
-                    label: s.retry_connect.into(),
-                    action: ActionId::RetryConnect,
+                let dismiss_w = 72.0;
+                let start_w = 136.0;
+                let dismiss_btn = ButtonItem {
+                    rect: Rect::new(rect.right() - 12.0 - dismiss_w, rect.y + 18.0, dismiss_w, 30.0),
+                    label: s.dismiss.into(),
+                    action: ActionId::DismissOfflineBanner,
+                    style: ButtonStyle::Subtle,
+                    enabled: true,
+                };
+                let start_btn = ButtonItem {
+                    rect: Rect::new(
+                        dismiss_btn.rect.x - 8.0 - start_w,
+                        rect.y + 18.0,
+                        start_w,
+                        30.0,
+                    ),
+                    label: s.start_service.into(),
+                    action: ActionId::StartService,
                     style: ButtonStyle::Primary,
                     enabled: !state.busy,
                 };
@@ -656,7 +677,7 @@ impl UiLayout {
                     title: Some(s.offline_title.into()),
                     body: s.offline_body.into(),
                     kind: ToastKind::Warning,
-                    buttons: vec![btn],
+                    buttons: vec![start_btn, dismiss_btn],
                 })
             }
             ConnectionState::SecurityRejected(detail) => {

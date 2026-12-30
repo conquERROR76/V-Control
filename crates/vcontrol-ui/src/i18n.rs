@@ -119,6 +119,7 @@ pub struct Strings {
 
     pub report_device: &'static str,
     pub retry_connect: &'static str,
+    pub start_service: &'static str,
     pub dismiss: &'static str,
 
     pub offline_title: &'static str,
@@ -358,6 +359,7 @@ const TR: Strings = Strings {
 
     report_device: "Cihazımı Raporla",
     retry_connect: "Tekrar Dene",
+    start_service: "Servisi Başlat",
     dismiss: "Kapat",
 
     offline_title: "VControlSvc servisi çalışmıyor",
@@ -586,6 +588,7 @@ const EN: Strings = Strings {
 
     report_device: "Report my device",
     retry_connect: "Retry",
+    start_service: "Start Service",
     dismiss: "Dismiss",
 
     offline_title: "VControlSvc service is not running",

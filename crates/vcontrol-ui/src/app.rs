@@ -626,6 +626,17 @@ impl AppWindow {
                 self.state.toast = None;
                 self.invalidate();
             }
+            ActionId::DismissOfflineBanner => {
+                self.state.offline_banner_dismissed = true;
+                self.invalidate();
+            }
+            ActionId::StartService => {
+                if !self.state.busy {
+                    self.state.connection = ConnectionState::Connecting;
+                    self.ipc.send(IpcCommand::EnsureServiceRunning);
+                    self.invalidate();
+                }
+            }
             ActionId::RetryConnect => {
                 if !self.state.busy {
                     self.state.connection = ConnectionState::Connecting;

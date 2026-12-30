@@ -25,6 +25,7 @@ pub(super) const TEXT:Strings=Strings {
     status_demo: "Демоданные",
     report_device: "Отчёт об устройстве",
     retry_connect: "Повторить",
+    start_service: "Запустить службу",
     dismiss: "Закрыть",
     offline_title: "Служба VControlSvc не запущена",
     offline_body: "Для чтения датчиков и управления службами HP запустите VControlSvc. Интерфейс работает без прав администратора.",
