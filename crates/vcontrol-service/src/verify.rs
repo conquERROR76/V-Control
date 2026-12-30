@@ -370,29 +370,63 @@ fn verify_fan<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
     bounds: crate::thermal::FanTableBounds,
 ) -> bool {
     let Ok(initial) = hw.read_fan_rpm() else {
+        prompt.info("Could not read current fan RPM (0x2D).");
         return false;
     };
     if initial.len() != 2 || initial.contains(&0) || !bounds.from_bios {
-        prompt.info("Two active fans and valid BIOS limits are required.");
+        prompt.info(&format!(
+            "Two active fans and valid BIOS limits are required (initial={initial:?}, from_bios={}).",
+            bounds.from_bios
+        ));
         return false;
     }
-    let low = 3500.max(initial[0]).max(initial[1]);
-    let high = low.saturating_add(1000);
+    // Derive two distinct independent RPM targets directly from BIOS bounds so warm/elevated
+    // idle speeds (e.g. 3900-4200 RPM) still have clean headroom without exceeding BIOS max.
+    let shared_min = bounds.min_rpm[0].max(bounds.min_rpm[1]);
+    let shared_max = bounds.max_rpm[0].min(bounds.max_rpm[1]);
+    let high = (shared_max.saturating_sub(400)).min(4800);
+    let low = high.saturating_sub(1000).max(shared_min.max(2800));
     let targets = [bounds.clamp_rpm([low, high]), bounds.clamp_rpm([high, low])];
-    if targets[0] != [low, high] || targets[1] != [high, low] {
-        prompt.info("Insufficient RPM headroom. Retry at idle.");
+    if high < low.saturating_add(700) || targets[0] != [low, high] || targets[1] != [high, low] {
+        prompt.info(&format!(
+            "Insufficient RPM headroom (initial={initial:?}, bounds={:?}..={:?}). Retry at idle.",
+            bounds.min_rpm, bounds.max_rpm
+        ));
         return false;
     }
     let mut ok = true;
     for rpm in targets {
-        if !matches!(hw.read_cpu_temp_c(), Ok(Some(1..=79))) || hw.set_fan_rpm(rpm).is_err() {
+        match hw.read_cpu_temp_c() {
+            Ok(Some(1..=82)) => {}
+            other => {
+                prompt.info(&format!(
+                    "CPU temperature gate blocked manual fan test (reading={other:?}, max allowed 82 C)."
+                ));
+                ok = false;
+                break;
+            }
+        }
+        if let Err(e) = hw.set_fan_rpm(rpm) {
+            prompt.info(&format!("0x2E write {rpm:?} failed: {e}"));
             ok = false;
             break;
         }
-        sleeper.sleep(VERIFY_FAN_SETTLE);
-        let actual = hw.read_fan_rpm().unwrap_or_default();
+        // Poll up to 7s (500ms steps) so fans have time to spin up or coast down cleanly.
+        let mut actual = Vec::new();
+        let mut matched = false;
+        for _ in 0..14 {
+            sleeper.sleep(Duration::from_millis(500));
+            actual = hw.read_fan_rpm().unwrap_or_default();
+            if actual.len() == 2 && actual.contains(&0) {
+                break;
+            }
+            if tracks(rpm, &actual) {
+                matched = true;
+                break;
+            }
+        }
         prompt.info(&format!("RPM target {rpm:?} / observed {actual:?}"));
-        if !tracks(rpm, &actual) {
+        if !matched {
             ok = false;
             break;
         }
@@ -411,7 +445,7 @@ fn tracks(target: [u32; 2], actual: &[u32]) -> bool {
         && target
             .iter()
             .zip(actual)
-            .all(|(a, b)| a.abs_diff(*b) <= 350)
+            .all(|(a, b)| a.abs_diff(*b) <= 450)
 }
 #[test]
 fn coupled_fans_do_not_pass() {

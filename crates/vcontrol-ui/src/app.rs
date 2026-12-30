@@ -477,7 +477,16 @@ impl AppWindow {
     }
 
     fn send_fans(&mut self, setting: FanSetting) {
-        if !self.state.feature_writable(Feature::Fan) {
+        let allowed = match setting {
+            FanSetting::Auto | FanSetting::Max => {
+                self.state.feature_writable(Feature::Fan)
+                    || self.state.feature_writable(Feature::Thermal)
+            }
+            FanSetting::Manual { .. } | FanSetting::Curve { .. } => {
+                self.state.feature_writable(Feature::Fan)
+            }
+        };
+        if !allowed {
             return;
         }
         if let Err(msg) = setting.validate() {

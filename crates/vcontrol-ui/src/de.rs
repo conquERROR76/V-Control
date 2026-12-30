@@ -34,6 +34,7 @@ pub(super) const TEXT:Strings=Strings {
     feature_locked_hint: "Für Board und BIOS ungeprüft. Als Administrator ausführen: vcontrol-service.exe verify",
     feature_verified: "Geprüft",
     feature_locked: "Gesperrt",
+    verify_button: "Prüfen",
     section_hardware: "Hardware und Kühlung",
     board_label: "Board",
     bios_label: "BIOS",

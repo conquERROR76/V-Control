@@ -163,12 +163,18 @@ pub fn parse_fan_table_0x2f(data: &[u8]) -> FanTableBounds {
     }
 
     // Two common community-documented layouts across HP BIOS generations:
-    // A: [fan_count (1..=2), entry_count (2..=32), entries: (fan0, fan1, step/noise)...]
-    // B: [entry_count (2..=32), entries: (fan0, fan1, step/noise)...]
-    let (start, count) = if (1..=2).contains(&data[0]) && (2..=32).contains(&data[1]) {
-        (2usize, data[1] as usize)
-    } else if (2..=32).contains(&data[0]) {
-        (1usize, data[0] as usize)
+    // A: [fan_count (1..=2), entry_count (2..=max), entries: (fan0, fan1, noise_db/step)...]
+    //    (e.g. HP Victus 8BD4 BIOS F.32 returns 128 bytes: fan_count=2, entry_count=42 -> 2 + 42*3 = 128)
+    // B: [entry_count (2..=max), entries: (fan0, fan1, noise_db/step)...]
+    let max_entries_a = (data.len().saturating_sub(2)) / 3;
+    let max_entries_b = (data.len().saturating_sub(1)) / 3;
+    let (start, count) = if (1..=2).contains(&data[0])
+        && data[1] >= 2
+        && usize::from(data[1]) <= max_entries_a
+    {
+        (2usize, usize::from(data[1]))
+    } else if data[0] >= 2 && usize::from(data[0]) <= max_entries_b {
+        (1usize, usize::from(data[0]))
     } else {
         return default;
     };
@@ -203,6 +209,10 @@ pub fn parse_fan_table_0x2f(data: &[u8]) -> FanTableBounds {
     for i in 0..FAN_COUNT {
         min_rpm[i] = min_seen[i].clamp(MIN_MANUAL_RPM, MAX_MANUAL_RPM);
         max_rpm[i] = max_seen[i].clamp(min_rpm[i], MAX_MANUAL_RPM);
+        // Reject degenerate/corrupted bounds (e.g. single-point range like 2000..=2000).
+        if max_rpm[i] < min_rpm[i].saturating_add(500) {
+            return default;
+        }
     }
 
     FanTableBounds {
@@ -1325,6 +1335,28 @@ mod tests {
         assert!(!empty.from_bios);
         assert_eq!(empty.min_rpm, [MIN_MANUAL_RPM; 2]);
         assert_eq!(empty.max_rpm, [MAX_MANUAL_RPM; 2]);
+    }
+
+    #[test]
+    fn parses_real_8bd4_f32_42_entry_0x2f_table() {
+        // Real 128-byte 0x2F capture from HP Victus 16-s0xxx (Board 8BD4, BIOS F.32):
+        // header = [fan_count=2, entry_count=0x2A (42)], followed by 42 x 3-byte triplets.
+        const CAPTURE_8BD4_F32: [u8; 128] = [
+            0x02, 0x2A, 0x00, 0x00, 0x0F, 0x12, 0x15, 0x19, 0x13, 0x16, 0x1A, 0x14, 0x17, 0x1A,
+            0x15, 0x18, 0x1B, 0x16, 0x19, 0x1C, 0x17, 0x1A, 0x1E, 0x18, 0x1B, 0x1F, 0x19, 0x1C,
+            0x20, 0x1A, 0x1D, 0x21, 0x1B, 0x1E, 0x22, 0x1C, 0x1F, 0x23, 0x1D, 0x20, 0x24, 0x1E,
+            0x21, 0x24, 0x1F, 0x22, 0x25, 0x20, 0x23, 0x26, 0x21, 0x24, 0x27, 0x22, 0x25, 0x28,
+            0x23, 0x26, 0x29, 0x24, 0x27, 0x29, 0x25, 0x28, 0x29, 0x26, 0x29, 0x29, 0x27, 0x2A,
+            0x2A, 0x28, 0x2B, 0x2B, 0x29, 0x2C, 0x2D, 0x2A, 0x2D, 0x2E, 0x2B, 0x2E, 0x2E, 0x2C,
+            0x2F, 0x2F, 0x2D, 0x30, 0x2F, 0x2E, 0x31, 0x30, 0x2F, 0x32, 0x31, 0x30, 0x33, 0x31,
+            0x31, 0x34, 0x31, 0x32, 0x35, 0x32, 0x33, 0x36, 0x33, 0x34, 0x37, 0x33, 0x35, 0x38,
+            0x33, 0x36, 0x39, 0x33, 0x37, 0x3A, 0x33, 0x38, 0x3B, 0x33, 0x39, 0x3C, 0x33, 0x3A,
+            0x3D, 0x34,
+        ];
+        let bounds = parse_fan_table_0x2f(&CAPTURE_8BD4_F32);
+        assert!(bounds.from_bios);
+        assert_eq!(bounds.min_rpm, [2000, 2100]);
+        assert_eq!(bounds.max_rpm, [5800, 6100]);
     }
 
     #[test]

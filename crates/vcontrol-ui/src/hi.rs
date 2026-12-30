@@ -35,6 +35,7 @@ pub(super) const TEXT: Strings = Strings {
     feature_locked_hint: "इस बोर्ड/BIOS के लिए अभी सत्यापित नहीं। एडमिन के रूप में `vcontrol-service.exe verify` चलाएँ।",
     feature_verified: "सत्यापित",
     feature_locked: "लॉक",
+    verify_button: "सत्यापित करें",
     section_hardware: "हार्डवेयर और थर्मल मोड",
     board_label: "बोर्ड",
     bios_label: "BIOS",

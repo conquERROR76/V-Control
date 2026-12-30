@@ -2,7 +2,7 @@
 ; Pass /DAppVersion=x.y.z via ISCC.exe to override version.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.6"
+  #define AppVersion "0.0.7"
 #endif
 
 [Setup]

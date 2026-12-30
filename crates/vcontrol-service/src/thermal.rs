@@ -307,7 +307,9 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
             return b;
         }
         let bounds = self.hw.read_fan_table().unwrap_or_default();
-        self.fan_bounds = Some(bounds);
+        if bounds.from_bios {
+            self.fan_bounds = Some(bounds);
+        }
         bounds
     }
 

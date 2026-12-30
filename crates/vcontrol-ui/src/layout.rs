@@ -1007,6 +1007,13 @@ impl UiLayout {
                 }
             }
             PageLayout::Fans(p) => {
+                if let Some(b) = &p.locked_banner {
+                    for btn in &b.buttons {
+                        if btn.enabled && btn.rect.contains(px, cy) {
+                            return Some(HitResult::Action(btn.action.clone()));
+                        }
+                    }
+                }
                 for btn in &p.mode_buttons {
                     if btn.enabled && btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(btn.action.clone()));
@@ -1077,6 +1084,13 @@ impl UiLayout {
                 }
             }
             PageLayout::Profiles(p) => {
+                if let Some(b) = &p.locked_banner {
+                    for btn in &b.buttons {
+                        if btn.enabled && btn.rect.contains(px, cy) {
+                            return Some(HitResult::Action(btn.action.clone()));
+                        }
+                    }
+                }
                 for card in &p.cards {
                     if card.apply_btn.enabled && card.apply_btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(card.apply_btn.action.clone()));
@@ -1104,6 +1118,13 @@ impl UiLayout {
                 }
             }
             PageLayout::Keyboard(p) => {
+                if let Some(b) = &p.locked_banner {
+                    for btn in &b.buttons {
+                        if btn.enabled && btn.rect.contains(px, cy) {
+                            return Some(HitResult::Action(btn.action.clone()));
+                        }
+                    }
+                }
                 for btn in [&p.on_btn, &p.off_btn, &p.apply_btn, &p.all_zones_btn] {
                     if btn.enabled && btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(btn.action.clone()));
@@ -1136,6 +1157,16 @@ impl UiLayout {
                 }
             }
             PageLayout::Gpu(p) => {
+                for b in [&p.power_locked_banner, &p.mux_locked_banner]
+                    .into_iter()
+                    .flatten()
+                {
+                    for btn in &b.buttons {
+                        if btn.enabled && btn.rect.contains(px, cy) {
+                            return Some(HitResult::Action(btn.action.clone()));
+                        }
+                    }
+                }
                 for opt in p.power_options.iter().chain(p.mux_options.iter()) {
                     if opt.enabled && opt.rect.contains(px, cy) {
                         return Some(HitResult::Action(opt.action.clone()));
@@ -1228,12 +1259,27 @@ impl UiLayout {
 }
 
 fn feature_locked_banner(feature: Feature, lang: Lang, x: f32, y: f32, w: f32) -> BannerLayout {
+    let s = i18n::strings(lang);
+    let h = 54.0;
+    let bw = 112.0;
+    let bh = 30.0;
+    let action = if feature == Feature::Fan {
+        ActionId::Lab(8)
+    } else {
+        ActionId::Lab(7)
+    };
     BannerLayout {
-        rect: Rect::new(x, y, w, 46.0),
+        rect: Rect::new(x, y, w, h),
         title: None,
         body: i18n::feature_locked_reason(feature, lang),
         kind: ToastKind::Warning,
-        buttons: Vec::new(),
+        buttons: vec![ButtonItem {
+            rect: Rect::new(x + w - bw - 12.0, y + (h - bh) * 0.5, bw, bh),
+            label: s.verify_button.into(),
+            action,
+            style: ButtonStyle::Primary,
+            enabled: true,
+        }],
     }
 }
 
@@ -1447,6 +1493,7 @@ fn compute_fans_page(
     y += ov_h + 10.0;
 
     let fan_writable = state.feature_writable(Feature::Fan);
+    let auto_max_writable = fan_writable || state.feature_writable(Feature::Thermal);
     let locked_banner = if !state.has_feature(Feature::Fan) {
         let b = feature_locked_banner(Feature::Fan, lang, card_x, y, card_w);
         y += b.rect.h + 10.0;
@@ -1468,6 +1515,10 @@ fn compute_fans_page(
     let mut mode_buttons = Vec::with_capacity(4);
     let mut bx = inner_x;
     for (tab, label, bw) in mode_specs {
+        let tab_writable = match tab {
+            FanModeTab::Auto | FanModeTab::Max => auto_max_writable,
+            FanModeTab::Manual | FanModeTab::Curve => fan_writable,
+        };
         mode_buttons.push(ButtonItem {
             rect: Rect::new(bx, cy, bw, 30.0),
             label: label.into(),
@@ -1477,7 +1528,7 @@ fn compute_fans_page(
             } else {
                 ButtonStyle::Secondary
             },
-            enabled: fan_writable || tab == state.fan_mode_tab,
+            enabled: tab_writable || tab == state.fan_mode_tab,
         });
         bx += bw + 6.0;
     }

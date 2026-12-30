@@ -35,6 +35,7 @@ pub(super) const TEXT: Strings = Strings {
     feature_locked_hint: "Sin verificar para esta placa/BIOS. Ejecuta `vcontrol-service.exe verify` como administrador.",
     feature_verified: "Verificado",
     feature_locked: "Bloqueado",
+    verify_button: "Verificar",
     section_hardware: "Hardware y modo térmico",
     board_label: "Placa",
     bios_label: "BIOS",

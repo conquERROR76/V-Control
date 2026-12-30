@@ -34,6 +34,7 @@ pub(super) const TEXT:Strings=Strings {
     feature_locked_hint: "Плата и BIOS не проверены. Запустите от администратора vcontrol-service.exe verify",
     feature_verified: "Проверено",
     feature_locked: "Закрыто",
+    verify_button: "Проверить",
     section_hardware: "Оборудование и охлаждение",
     board_label: "Плата",
     bios_label: "BIOS",

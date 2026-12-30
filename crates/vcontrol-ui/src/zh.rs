@@ -35,6 +35,7 @@ pub(super) const TEXT: Strings = Strings {
     feature_locked_hint: "尚未针对此主板/BIOS 验证。请以管理员身份运行 `vcontrol-service.exe verify`。",
     feature_verified: "已验证",
     feature_locked: "已锁定",
+    verify_button: "立即验证",
     section_hardware: "硬件与散热模式",
     board_label: "主板",
     bios_label: "BIOS",

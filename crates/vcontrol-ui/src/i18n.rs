@@ -131,6 +131,7 @@ pub struct Strings {
     pub feature_locked_hint: &'static str,
     pub feature_verified: &'static str,
     pub feature_locked: &'static str,
+    pub verify_button: &'static str,
 
     // Status page
     pub section_hardware: &'static str,
@@ -370,6 +371,7 @@ const TR: Strings = Strings {
     feature_locked_hint: "Bu kart/BIOS için henüz doğrulanmadı. Etkinleştirmek için yönetici olarak `vcontrol-service.exe verify` çalıştırın.",
     feature_verified: "Doğrulandı",
     feature_locked: "Kilitli",
+    verify_button: "Doğrula",
 
     section_hardware: "Donanım ve Termal Mod",
     board_label: "Anakart",
@@ -599,6 +601,7 @@ const EN: Strings = Strings {
     feature_locked_hint: "Not yet verified for this board/BIOS. Run `vcontrol-service.exe verify` as administrator to verify and enable.",
     feature_verified: "Verified",
     feature_locked: "Locked",
+    verify_button: "Verify",
 
     section_hardware: "Hardware & Thermal Mode",
     board_label: "Board",

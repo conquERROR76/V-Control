@@ -36,6 +36,7 @@ pub(super) const TEXT: Strings = Strings {
         "لم يتم التحقق من اللوحة وBIOS. شغّل بصلاحيات المسؤول ‎vcontrol-service.exe verify",
     feature_verified: "معتمد",
     feature_locked: "مقفل",
+    verify_button: "تحقق",
     section_hardware: "الأجهزة والتبريد",
     board_label: "اللوحة",
     bios_label: "BIOS",

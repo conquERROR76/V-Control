@@ -35,6 +35,7 @@ pub(super) const TEXT: Strings = Strings {
     feature_locked_hint: "Ni še preverjeno za to matično ploščo/BIOS. Zaženite `vcontrol-service.exe verify` kot skrbnik.",
     feature_verified: "Preverjeno",
     feature_locked: "Zaklenjeno",
+    verify_button: "Preveri",
     section_hardware: "Strojna oprema in toplotni način",
     board_label: "Plošča",
     bios_label: "BIOS",
