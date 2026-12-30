@@ -6,8 +6,8 @@ use vcontrol_core::control::Feature;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, GetSystemMetrics,
@@ -206,6 +206,8 @@ impl TrayManager {
             TrayMode::TwoFans => {
                 // Slot 1
                 let fan1 = state.settings.tray_slot1_fan.min(1);
+                let hw1 = state.visual_to_hw_fan(fan1);
+                let role1 = if hw1 == 0 { "CPU" } else { "GPU" };
                 let rpm1 = state.visual_fan_rpm(fan1);
                 let h1 = rpm1.map(|r| ((r + 50) / 100).min(99));
                 let label1 = if fan1 == 0 {
@@ -214,8 +216,8 @@ impl TrayManager {
                     s.metric_fan_right
                 };
                 let tip1 = match rpm1 {
-                    Some(r) => format!("V-Control — {label1}: {r} RPM"),
-                    None => format!("V-Control — {label1}: —"),
+                    Some(r) => format!("V-Control — {label1} ({role1}): {r} RPM"),
+                    None => format!("V-Control — {label1} ({role1}): —"),
                 };
                 self.slot1.sync(
                     self.hwnd,
@@ -231,6 +233,8 @@ impl TrayManager {
 
                 // Slot 2
                 let fan2 = state.settings.tray_slot2_fan.min(1);
+                let hw2 = state.visual_to_hw_fan(fan2);
+                let role2 = if hw2 == 0 { "CPU" } else { "GPU" };
                 let rpm2 = state.visual_fan_rpm(fan2);
                 let h2 = rpm2.map(|r| ((r + 50) / 100).min(99));
                 let label2 = if fan2 == 0 {
@@ -239,8 +243,8 @@ impl TrayManager {
                     s.metric_fan_right
                 };
                 let tip2 = match rpm2 {
-                    Some(r) => format!("V-Control — {label2}: {r} RPM"),
-                    None => format!("V-Control — {label2}: —"),
+                    Some(r) => format!("V-Control — {label2} ({role2}): {r} RPM"),
+                    None => format!("V-Control — {label2} ({role2}): —"),
                 };
                 self.slot2.sync(
                     self.hwnd,
@@ -254,53 +258,120 @@ impl TrayManager {
                     self.logo_icon,
                 );
             }
-        }
-
-        // Optional temperature tray icon
-        match state.settings.tray_temp_display {
-            TrayTempDisplay::Off => {
-                self.slot_temp.remove(self.hwnd);
-            }
-            TrayTempDisplay::Cpu => {
-                let temp = state.status.as_ref().and_then(|st| st.cpu_temp_c);
-                let tip = match temp {
+            TrayMode::TwoTemps => {
+                let cpu = state.status.as_ref().and_then(|st| st.cpu_temp_c);
+                let tip1 = match cpu {
                     Some(t) => format!("V-Control — CPU: {t} °C"),
                     None => "V-Control — CPU: —".to_string(),
                 };
-                self.slot_temp.sync(
+                self.slot1.sync(
                     self.hwnd,
                     SlotKey::Temp {
-                        temp_c: temp,
+                        temp_c: cpu,
                         is_gpu: false,
                     },
-                    &tip,
+                    &tip1,
+                    icon_size,
+                    self.logo_icon,
+                );
+
+                let gpu = state.status.as_ref().and_then(|st| st.gpu_temp_c);
+                let tip2 = match gpu {
+                    Some(t) => format!("V-Control — GPU: {t} °C"),
+                    None => "V-Control — GPU: —".to_string(),
+                };
+                self.slot2.sync(
+                    self.hwnd,
+                    SlotKey::Temp {
+                        temp_c: gpu,
+                        is_gpu: true,
+                    },
+                    &tip2,
                     icon_size,
                     self.logo_icon,
                 );
             }
-            TrayTempDisplay::Gpu => {
-                let temp = state.status.as_ref().and_then(|st| st.gpu_temp_c);
-                let tip = match temp {
-                    Some(t) => format!("V-Control — GPU: {t} °C"),
-                    None => "V-Control — GPU: —".to_string(),
-                };
-                self.slot_temp.sync(
-                    self.hwnd,
-                    SlotKey::Temp {
-                        temp_c: temp,
-                        is_gpu: true,
-                    },
-                    &tip,
-                    icon_size,
-                    self.logo_icon,
-                );
+        }
+
+        // Optional temperature tray icon (suppressed when TwoTemps already shows both)
+        if state.settings.tray_mode == TrayMode::TwoTemps {
+            self.slot_temp.remove(self.hwnd);
+        } else {
+            match state.settings.tray_temp_display {
+                TrayTempDisplay::Off => {
+                    self.slot_temp.remove(self.hwnd);
+                }
+                TrayTempDisplay::Cpu => {
+                    let temp = state.status.as_ref().and_then(|st| st.cpu_temp_c);
+                    let tip = match temp {
+                        Some(t) => format!("V-Control — CPU: {t} °C"),
+                        None => "V-Control — CPU: —".to_string(),
+                    };
+                    self.slot_temp.sync(
+                        self.hwnd,
+                        SlotKey::Temp {
+                            temp_c: temp,
+                            is_gpu: false,
+                        },
+                        &tip,
+                        icon_size,
+                        self.logo_icon,
+                    );
+                }
+                TrayTempDisplay::Gpu => {
+                    let temp = state.status.as_ref().and_then(|st| st.gpu_temp_c);
+                    let tip = match temp {
+                        Some(t) => format!("V-Control — GPU: {t} °C"),
+                        None => "V-Control — GPU: —".to_string(),
+                    };
+                    self.slot_temp.sync(
+                        self.hwnd,
+                        SlotKey::Temp {
+                            temp_c: temp,
+                            is_gpu: true,
+                        },
+                        &tip,
+                        icon_size,
+                        self.logo_icon,
+                    );
+                }
             }
         }
     }
 
+    /// Shows a native Windows tray notification balloon (used for update availability).
+    pub fn show_notification(&self, title: &str, body: &str) {
+        if !self.slot1.added {
+            return;
+        }
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.hwnd,
+            uID: self.slot1.uid,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_INFO,
+            ..Default::default()
+        };
+        let title_w: Vec<u16> = title.encode_utf16().collect();
+        let t_len = title_w.len().min(nid.szInfoTitle.len().saturating_sub(1));
+        nid.szInfoTitle[..t_len].copy_from_slice(&title_w[..t_len]);
+        nid.szInfoTitle[t_len] = 0;
+
+        let body_w: Vec<u16> = body.encode_utf16().collect();
+        let b_len = body_w.len().min(nid.szInfo.len().saturating_sub(1));
+        nid.szInfo[..b_len].copy_from_slice(&body_w[..b_len]);
+        nid.szInfo[b_len] = 0;
+
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        }
+    }
+
     pub fn needs_background_poll(state: &AppState) -> bool {
-        state.settings.tray_mode == TrayMode::TwoFans
-            || state.settings.tray_temp_display != TrayTempDisplay::Off
+        matches!(
+            state.settings.tray_mode,
+            TrayMode::TwoFans | TrayMode::TwoTemps
+        ) || state.settings.tray_temp_display != TrayTempDisplay::Off
     }
 
     pub fn show_context_menu(&self, state: &AppState, window_visible: bool) {

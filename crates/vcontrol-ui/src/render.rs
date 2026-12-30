@@ -1844,8 +1844,9 @@ fn draw_fans_page(
             s.fan_right_title
         };
         let hw_idx = state.visual_to_hw_fan(visual);
+        let role = if hw_idx == 0 { "CPU" } else { "GPU" };
         c.draw_text(
-            &format!("{title}  ·  FW #{hw_idx}"),
+            &format!("{title}  ·  {role}  ·  FW #{hw_idx}"),
             fonts.small_bold,
             Rect::new(r.x + 14.0, r.y + 8.0, r.w - 140.0, 18.0),
             theme::TEXT_MUTED,
@@ -2163,6 +2164,7 @@ fn draw_profiles_page(
             TXT_LEFT_CENTER,
         );
         draw_button(c, fonts, &item.apply_btn, hovered);
+        draw_button(c, fonts, &item.export_btn, hovered);
         if let Some(del) = &item.delete_btn {
             draw_button(c, fonts, del, hovered);
         }
@@ -2177,6 +2179,7 @@ fn draw_profiles_page(
     );
     draw_text_input(c, fonts, &p.name_input);
     draw_button(c, fonts, &p.save_btn, hovered);
+    draw_button(c, fonts, &p.import_btn, hovered);
 
     // AC / Battery auto-switch card
     let pw = p.power_card;
@@ -2258,6 +2261,17 @@ fn draw_keyboard_page(
     );
 
     c.draw_text(
+        s.kb_type_label,
+        fonts.body_bold,
+        Rect::new(card.x + 16.0, p.type_buttons[0].rect.y, 146.0, 28.0),
+        theme::TEXT,
+        TXT_LEFT_CENTER,
+    );
+    for btn in &p.type_buttons {
+        draw_button(c, fonts, btn, hovered);
+    }
+
+    c.draw_text(
         s.kb_power_label,
         fonts.body_bold,
         Rect::new(card.x + 16.0, p.on_btn.rect.y, 146.0, 30.0),
@@ -2268,8 +2282,10 @@ fn draw_keyboard_page(
     draw_button(c, fonts, &p.off_btn, hovered);
     draw_button(c, fonts, &p.apply_btn, hovered);
 
-    // 4-zone preview bar
-    draw_button(c, fonts, &p.all_zones_btn, hovered);
+    // 4-zone preview bar (only for 4-Zone RGB keyboard type)
+    if let Some(all_btn) = &p.all_zones_btn {
+        draw_button(c, fonts, all_btn, hovered);
+    }
     for z in &p.zone_tiles {
         let zone_col = if state.kb_draft.on {
             Color {
@@ -2304,66 +2320,69 @@ fn draw_keyboard_page(
         );
     }
 
-    // RGB Sliders
-    let rgb = state.kb_active_rgb();
-    let rows = [
-        ("R", rgb[0], &p.slider_r),
-        ("G", rgb[1], &p.slider_g),
-        ("B", rgb[2], &p.slider_b),
-    ];
-    for (lbl, val, sl) in rows {
+    if let Some(hint_r) = p.single_white_hint_rect {
+        c.fill_rounded(hint_r, 8.0, theme::BG);
+        c.stroke_rounded(hint_r, 8.0, theme::BORDER, 1.0);
         c.draw_text(
-            lbl,
-            fonts.body_bold,
-            Rect::new(card.x + 16.0, sl.rect.y, 26.0, 26.0),
-            sl.accent,
+            s.kb_single_white_hint,
+            fonts.small,
+            Rect::new(hint_r.x + 14.0, hint_r.y + 10.0, hint_r.w - 28.0, 28.0),
+            theme::TEXT_MUTED,
             TXT_LEFT_CENTER,
-        );
-        draw_slider(c, sl);
-        c.draw_text(
-            &format!("{val}"),
-            fonts.small_bold,
-            Rect::new(sl.track.right() + 12.0, sl.rect.y, 38.0, 26.0),
-            theme::TEXT,
-            TXT_RIGHT_CENTER,
         );
     }
 
-    // Live color swatch + hex
-    let active_col = if state.kb_draft.on {
-        Color {
-            r: rgb[0] as f32 / 255.0,
-            g: rgb[1] as f32 / 255.0,
-            b: rgb[2] as f32 / 255.0,
-            a: 1.0,
+    // RGB Sliders & preview swatch (hidden in SingleWhite mode)
+    if let (Some(sliders), Some(swatch)) = (&p.rgb_sliders, p.preview_swatch) {
+        let rgb = state.kb_active_rgb();
+        let rows = [
+            ("R", rgb[0], &sliders[0]),
+            ("G", rgb[1], &sliders[1]),
+            ("B", rgb[2], &sliders[2]),
+        ];
+        for (lbl, val, sl) in rows {
+            c.draw_text(
+                lbl,
+                fonts.body_bold,
+                Rect::new(card.x + 16.0, sl.rect.y, 26.0, 26.0),
+                sl.accent,
+                TXT_LEFT_CENTER,
+            );
+            draw_slider(c, sl);
+            c.draw_text(
+                &format!("{val}"),
+                fonts.small_bold,
+                Rect::new(sl.track.right() + 12.0, sl.rect.y, 38.0, 26.0),
+                theme::TEXT,
+                TXT_RIGHT_CENTER,
+            );
         }
-    } else {
-        theme::SURFACE_DISABLED
-    };
-    c.fill_rounded(p.preview_swatch, 8.0, theme::BG);
-    c.stroke_rounded(p.preview_swatch, 8.0, theme::BORDER, 1.0);
-    c.fill_rounded(
-        Rect::new(
-            p.preview_swatch.x + 8.0,
-            p.preview_swatch.y + 8.0,
-            p.preview_swatch.w - 16.0,
-            50.0,
-        ),
-        6.0,
-        active_col,
-    );
-    c.draw_text(
-        &format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]),
-        fonts.small_bold,
-        Rect::new(
-            p.preview_swatch.x,
-            p.preview_swatch.y + 62.0,
-            p.preview_swatch.w,
-            24.0,
-        ),
-        theme::TEXT,
-        TXT_CENTER,
-    );
+
+        let active_col = if state.kb_draft.on {
+            Color {
+                r: rgb[0] as f32 / 255.0,
+                g: rgb[1] as f32 / 255.0,
+                b: rgb[2] as f32 / 255.0,
+                a: 1.0,
+            }
+        } else {
+            theme::SURFACE_DISABLED
+        };
+        c.fill_rounded(swatch, 8.0, theme::BG);
+        c.stroke_rounded(swatch, 8.0, theme::BORDER, 1.0);
+        c.fill_rounded(
+            Rect::new(swatch.x + 8.0, swatch.y + 8.0, swatch.w - 16.0, 50.0),
+            6.0,
+            active_col,
+        );
+        c.draw_text(
+            &format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]),
+            fonts.small_bold,
+            Rect::new(swatch.x, swatch.y + 62.0, swatch.w, 24.0),
+            theme::TEXT,
+            TXT_CENTER,
+        );
+    }
 
     // Presets
     if let Some(first_sw) = p.color_swatches.first() {
@@ -2735,6 +2754,7 @@ fn draw_settings_page(
     );
     draw_button(c, fonts, &p.tray_single_btn, hovered);
     draw_button(c, fonts, &p.tray_two_btn, hovered);
+    draw_button(c, fonts, &p.tray_two_temps_btn, hovered);
 
     if let (Some(s1l), Some(s1r), Some(s2l), Some(s2r)) = (
         &p.slot1_left_btn,
@@ -2824,18 +2844,31 @@ fn draw_settings_page(
                 ix += 42.0;
             }
         }
-    }
-    match state.settings.tray_temp_display {
-        TrayTempDisplay::Off => {}
-        TrayTempDisplay::Cpu => {
-            let temp = state.status.as_ref().and_then(|st| st.cpu_temp_c);
-            let px = icon::render_temp_icon_bgra(32, 32, temp, false);
-            c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px, 32, 32);
+        TrayMode::TwoTemps => {
+            let cpu = state.status.as_ref().and_then(|st| st.cpu_temp_c);
+            let px_cpu = icon::render_temp_icon_bgra(32, 32, cpu, false);
+            c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px_cpu, 32, 32);
+            ix += 42.0;
+
+            let gpu = state.status.as_ref().and_then(|st| st.gpu_temp_c);
+            let px_gpu = icon::render_temp_icon_bgra(32, 32, gpu, true);
+            c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px_gpu, 32, 32);
+            ix += 42.0;
         }
-        TrayTempDisplay::Gpu => {
-            let temp = state.status.as_ref().and_then(|st| st.gpu_temp_c);
-            let px = icon::render_temp_icon_bgra(32, 32, temp, true);
-            c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px, 32, 32);
+    }
+    if state.settings.tray_mode != TrayMode::TwoTemps {
+        match state.settings.tray_temp_display {
+            TrayTempDisplay::Off => {}
+            TrayTempDisplay::Cpu => {
+                let temp = state.status.as_ref().and_then(|st| st.cpu_temp_c);
+                let px = icon::render_temp_icon_bgra(32, 32, temp, false);
+                c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px, 32, 32);
+            }
+            TrayTempDisplay::Gpu => {
+                let temp = state.status.as_ref().and_then(|st| st.gpu_temp_c);
+                let px = icon::render_temp_icon_bgra(32, 32, temp, true);
+                c.blit_bgra(Rect::new(ix, iy, 32.0, 32.0), &px, 32, 32);
+            }
         }
     }
 
@@ -2901,6 +2934,21 @@ fn draw_settings_page(
     );
     draw_button(c, fonts, &p.close_tray_btn, hovered);
     draw_button(c, fonts, &p.close_exit_btn, hovered);
+
+    c.draw_text(
+        s.setting_omen_key,
+        fonts.small_bold,
+        Rect::new(gc.x + 16.0, p.omen_action_btns[0].rect.y, lbl_w, 28.0),
+        theme::TEXT,
+        TXT_LEFT_CENTER,
+    );
+    for btn in &p.omen_action_btns {
+        draw_button(c, fonts, btn, hovered);
+    }
+    if let (Some(inp), Some(browse)) = (&p.omen_target_input, &p.omen_browse_btn) {
+        draw_text_input(c, fonts, inp);
+        draw_button(c, fonts, browse, hovered);
+    }
 
     // 3. About, Boards & Updates card
     let ac = p.about_card;

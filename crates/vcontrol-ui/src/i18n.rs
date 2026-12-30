@@ -328,6 +328,23 @@ pub struct Strings {
     pub toast_busy: &'static str,
     pub toast_invalid_rpm: &'static str,
     pub toast_enter_profile_name: &'static str,
+
+    // v0.0.8 additions
+    pub kb_type_label: &'static str,
+    pub kb_type_four_zone: &'static str,
+    pub kb_type_single_rgb: &'static str,
+    pub kb_type_single_white: &'static str,
+    pub kb_single_white_hint: &'static str,
+    pub setting_tray_two_temps: &'static str,
+    pub setting_omen_key: &'static str,
+    pub setting_omen_toggle: &'static str,
+    pub setting_omen_cycle: &'static str,
+    pub setting_omen_custom: &'static str,
+    pub setting_omen_target_placeholder: &'static str,
+    pub btn_browse: &'static str,
+    pub profile_export: &'static str,
+    pub profile_import: &'static str,
+    pub update_notify_title: &'static str,
 }
 
 const TR: Strings = Strings {
@@ -558,6 +575,21 @@ const TR: Strings = Strings {
     toast_busy: "Önceki işlem tamamlanıyor, lütfen bekleyin...",
     toast_invalid_rpm: "RPM değeri 2000 ile 6100 arasında olmalıdır.",
     toast_enter_profile_name: "Lütfen bir profil adı girin.",
+    kb_type_label: "Klavye Tipi",
+    kb_type_four_zone: "4 Bölgeli RGB",
+    kb_type_single_rgb: "Tek Bölge RGB",
+    kb_type_single_white: "Tek Beyaz Işık",
+    kb_single_white_hint: "Tek renkli klavye modu: yalnızca Açık / Kapalı komutu gönderilir.",
+    setting_tray_two_temps: "İki Sıcaklık (CPU+GPU)",
+    setting_omen_key: "OMEN Tuşu",
+    setting_omen_toggle: "V-Control Aç/Gizle",
+    setting_omen_cycle: "Profil Değiştir",
+    setting_omen_custom: "Özel Uygulama / Dosya",
+    setting_omen_target_placeholder: "Uygulama yolu (.exe), dosya veya URL (https://...)",
+    btn_browse: "Gözat...",
+    profile_export: "Dışa Aktar",
+    profile_import: "Dosyadan İçe Aktar",
+    update_notify_title: "V-Control Güncellemesi Hazır",
 };
 
 const EN: Strings = Strings {
@@ -788,6 +820,21 @@ const EN: Strings = Strings {
     toast_busy: "Previous operation in progress, please wait...",
     toast_invalid_rpm: "RPM must be between 2000 and 6100.",
     toast_enter_profile_name: "Please enter a profile name.",
+    kb_type_label: "Keyboard Type",
+    kb_type_four_zone: "4-Zone RGB",
+    kb_type_single_rgb: "Single-Zone RGB",
+    kb_type_single_white: "Single White",
+    kb_single_white_hint: "Single-color backlight mode: only On / Off power is sent.",
+    setting_tray_two_temps: "Two Temps (CPU+GPU)",
+    setting_omen_key: "OMEN Key",
+    setting_omen_toggle: "Toggle V-Control",
+    setting_omen_cycle: "Cycle Profile",
+    setting_omen_custom: "Custom App / File",
+    setting_omen_target_placeholder: "App path (.exe), file, or URL (https://...)",
+    btn_browse: "Browse...",
+    profile_export: "Export",
+    profile_import: "Import File",
+    update_notify_title: "V-Control Update Available",
 };
 
 pub fn strings(lang: Lang) -> &'static Strings {

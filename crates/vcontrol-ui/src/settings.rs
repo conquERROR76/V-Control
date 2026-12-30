@@ -12,6 +12,23 @@ pub enum TrayMode {
     #[default]
     SingleLogo,
     TwoFans,
+    TwoTemps,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeyboardType {
+    #[default]
+    FourZoneRgb,
+    SingleZoneRgb,
+    SingleWhite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum OmenKeyAction {
+    #[default]
+    ToggleWindow,
+    CycleProfile,
+    LaunchCustom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -36,6 +53,12 @@ pub struct UiSettings {
     pub tray_temp_display: TrayTempDisplay,
     /// Swaps physical fan 0/1 mapping to visual Left/Right across UI and tray.
     pub swap_fans: bool,
+    /// User-selected keyboard backlight hardware type (4-zone RGB, single-zone RGB, or single white).
+    pub keyboard_type: KeyboardType,
+    /// Action triggered when the hardware OMEN key is pressed.
+    pub omen_key_action: OmenKeyAction,
+    /// Custom executable path, file, or URL launched when `omen_key_action == LaunchCustom`.
+    pub omen_key_target: String,
     /// Non-intrusive GitHub Releases check on startup (never downloads/installs).
     pub check_updates_on_start: bool,
     /// Clicking X hides to tray instead of exiting.
@@ -60,6 +83,9 @@ impl Default for UiSettings {
             tray_slot2_fan: 1,
             tray_temp_display: TrayTempDisplay::Off,
             swap_fans: false,
+            keyboard_type: KeyboardType::FourZoneRgb,
+            omen_key_action: OmenKeyAction::ToggleWindow,
+            omen_key_target: String::new(),
             check_updates_on_start: true,
             minimize_to_tray_on_close: true,
             start_minimized: true,
@@ -75,6 +101,7 @@ impl UiSettings {
     pub fn sanitize(&mut self) {
         self.tray_slot1_fan = self.tray_slot1_fan.min(1);
         self.tray_slot2_fan = self.tray_slot2_fan.min(1);
+        self.omen_key_target = self.omen_key_target.trim().chars().take(512).collect();
         // Filter out any malformed custom profiles
         self.custom_profiles
             .retain(|p| !p.name.trim().is_empty() && p.fans.validate().is_ok());

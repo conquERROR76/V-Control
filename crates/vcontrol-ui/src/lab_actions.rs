@@ -175,13 +175,20 @@ impl AppWindow {
                 .take()
                 .is_some_and(|t| t.elapsed() >= Duration::from_millis(1100));
         let cfg = &self.state.settings.lab;
-        match if held && cfg.hold != 0 {
+        let code = if held && cfg.hold != 0 {
             cfg.hold
         } else if n >= 2 && cfg.double != 0 {
             cfg.double
-        } else {
+        } else if cfg.single != 0 {
             cfg.single
-        } {
+        } else {
+            match self.state.settings.omen_key_action {
+                crate::settings::OmenKeyAction::ToggleWindow => 0,
+                crate::settings::OmenKeyAction::CycleProfile => 1,
+                crate::settings::OmenKeyAction::LaunchCustom => 5,
+            }
+        };
+        match code {
             1 => {
                 let list: Vec<_> = self
                     .state
@@ -205,6 +212,15 @@ impl AppWindow {
             4 => {
                 self.show_from_tray();
                 self.dispatch_action(ActionId::SelectPage(Page::Lab));
+            }
+            5 => {
+                let target = self.state.settings.omen_key_target.clone();
+                if target.trim().is_empty() {
+                    self.toggle_visibility();
+                } else if let Err(err) = lab::launch_custom_target(&target) {
+                    self.state.set_toast_raw(ToastKind::Error, err);
+                    self.invalidate();
+                }
             }
             _ => self.toggle_visibility(),
         }

@@ -639,6 +639,122 @@ pub fn pick_file(hwnd: HWND, exe: bool) -> Option<PathBuf> {
         &buf[..buf.iter().position(|v| *v == 0)?],
     )))
 }
+
+pub fn pick_any_file(hwnd: HWND) -> Option<PathBuf> {
+    let mut buf = [0u16; 1024];
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFile: PWSTR(buf.as_mut_ptr()),
+        nMaxFile: 1024,
+        lpstrFilter: w!("Programs & Shortcuts\0*.exe;*.lnk;*.bat;*.cmd;*.url\0All Files\0*.*\0"),
+        Flags: OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    if !unsafe { GetOpenFileNameW(&mut ofn) }.as_bool() {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..buf.iter().position(|v| *v == 0)?],
+    )))
+}
+
+pub fn save_json_file(hwnd: HWND, default_name: &str) -> Option<PathBuf> {
+    let mut buf = [0u16; 1024];
+    let safe: String = default_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let suggested = format!("{}.json", safe.trim());
+    let wide: Vec<u16> = suggested.encode_utf16().collect();
+    let copy_len = wide.len().min(buf.len() - 1);
+    buf[..copy_len].copy_from_slice(&wide[..copy_len]);
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFile: PWSTR(buf.as_mut_ptr()),
+        nMaxFile: 1024,
+        lpstrFilter: w!("V-Control Profile (*.json)\0*.json\0"),
+        lpstrDefExt: w!("json"),
+        Flags: OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    if !unsafe { GetSaveFileNameW(&mut ofn) }.as_bool() {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..buf.iter().position(|v| *v == 0)?],
+    )))
+}
+
+pub fn export_profile_to_path(
+    board_id: &str,
+    profile: &Profile,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let share = Share {
+        board: board_id.to_string(),
+        profile: profile.clone(),
+    };
+    let bytes = serde_json::to_vec_pretty(&share).map_err(|e| e.to_string())?;
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+pub fn import_profile_from_path(s: &mut AppState, path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    f.take(65536)
+        .read_to_end(&mut raw)
+        .map_err(|e| e.to_string())?;
+    let mut p = if let Ok(share) = serde_json::from_slice::<Share>(&raw) {
+        share.profile
+    } else {
+        serde_json::from_slice::<Profile>(&raw).map_err(|e| e.to_string())?
+    };
+    if p.name.trim().is_empty()
+        || p.name.chars().count() > 28
+        || p.name.chars().any(char::is_control)
+    {
+        return Err("Invalid profile name".into());
+    }
+    p.fans.validate()?;
+    if s.find_profile(&p.name).is_some() {
+        p.name = unique(s, &p.name);
+    }
+    let name = p.name.clone();
+    s.settings.custom_profiles.push(p);
+    Ok(name)
+}
+
+pub fn launch_custom_target(target: &str) -> Result<(), String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err("Empty OMEN key target".into());
+    }
+    let wide = to_wide_null(trimmed);
+    let rc = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+        .0 as usize
+    };
+    if rc <= 32 {
+        return Err(format!("Could not launch target (code {rc})"));
+    }
+    Ok(())
+}
 pub fn foreground() -> Option<String> {
     unsafe {
         let mut pid = 0;

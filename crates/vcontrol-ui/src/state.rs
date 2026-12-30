@@ -80,6 +80,7 @@ pub enum SliderTarget {
 pub enum TextInputTarget {
     FanRpm(usize), // visual fan index: 0 = Left, 1 = Right
     ProfileName,
+    OmenKeyTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

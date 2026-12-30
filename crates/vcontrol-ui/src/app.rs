@@ -168,6 +168,14 @@ impl AppWindow {
             return;
         };
         if let Ok(next) = rx.try_recv() {
+            if let crate::update::UpdateState::Available { ref latest, .. } = next {
+                let s = i18n::strings(self.state.lang());
+                let body = format!("{}: v{latest}", s.update_available);
+                if let Some(tray) = &self.tray {
+                    tray.show_notification(s.update_notify_title, &body);
+                }
+                self.state.set_toast_raw(ToastKind::Info, body);
+            }
             self.state.update_state = next;
             self.update_rx = None;
             self.invalidate();
@@ -450,6 +458,10 @@ impl AppWindow {
                     }
                 }
             }
+            TextInputTarget::OmenKeyTarget => {
+                self.state.settings.omen_key_target = buf.trim().to_string();
+                self.persist_settings();
+            }
         }
     }
 
@@ -469,6 +481,12 @@ impl AppWindow {
             }
             TextInputTarget::ProfileName => {
                 if self.state.input_buf.chars().count() < 28 {
+                    self.state.input_buf.push(ch);
+                    self.invalidate();
+                }
+            }
+            TextInputTarget::OmenKeyTarget => {
+                if self.state.input_buf.chars().count() < 512 {
                     self.state.input_buf.push(ch);
                     self.invalidate();
                 }
@@ -720,6 +738,7 @@ impl AppWindow {
                 self.state.input_buf = match target {
                     TextInputTarget::FanRpm(v) => self.state.manual_rpm_for_visual(v).to_string(),
                     TextInputTarget::ProfileName => self.state.profile_name_draft.clone(),
+                    TextInputTarget::OmenKeyTarget => self.state.settings.omen_key_target.clone(),
                 };
                 self.invalidate();
             }
@@ -748,6 +767,41 @@ impl AppWindow {
                     self.persist_settings();
                     self.state
                         .set_toast_key(ToastKind::Info, ToastKey::ProfileDeleted);
+                    self.invalidate();
+                }
+            }
+            ActionId::ExportProfile(name) => {
+                if let Some(profile) = self.state.find_profile(&name) {
+                    if let Some(path) = crate::lab::save_json_file(self.hwnd, &profile.name) {
+                        let board = self
+                            .state
+                            .status
+                            .as_ref()
+                            .map(|st| st.board_id.as_str())
+                            .unwrap_or("");
+                        match crate::lab::export_profile_to_path(board, &profile, &path) {
+                            Ok(()) => self.state.set_toast_raw(
+                                ToastKind::Success,
+                                format!("{} -> {}", profile.name, path.display()),
+                            ),
+                            Err(e) => self.state.set_toast_raw(ToastKind::Error, e),
+                        }
+                        self.invalidate();
+                    }
+                }
+            }
+            ActionId::ImportProfile => {
+                if let Some(path) = crate::lab::pick_file(self.hwnd, false) {
+                    match crate::lab::import_profile_from_path(&mut self.state, &path) {
+                        Ok(name) => {
+                            self.persist_settings();
+                            self.state.set_toast_raw(
+                                ToastKind::Success,
+                                format!("{name} ({})", path.display()),
+                            );
+                        }
+                        Err(e) => self.state.set_toast_raw(ToastKind::Error, e),
+                    }
                     self.invalidate();
                 }
             }
@@ -809,6 +863,14 @@ impl AppWindow {
                     self.invalidate();
                 }
             }
+            ActionId::SetKeyboardType(kb_type) => {
+                self.state.settings.keyboard_type = kb_type;
+                if kb_type != crate::settings::KeyboardType::FourZoneRgb {
+                    self.state.kb_selected_zone = None;
+                }
+                self.persist_settings();
+                self.invalidate();
+            }
             ActionId::KeyboardTogglePower(on) => {
                 self.state.kb_draft.on = on;
                 self.invalidate();
@@ -835,12 +897,22 @@ impl AppWindow {
                 if !self.state.feature_writable(Feature::Keyboard) {
                     return;
                 }
+                let mut kb = self.state.kb_draft;
+                match self.state.settings.keyboard_type {
+                    crate::settings::KeyboardType::SingleWhite => {
+                        if kb.on {
+                            kb.zones = [[255, 255, 255]; 4];
+                        }
+                    }
+                    crate::settings::KeyboardType::SingleZoneRgb => {
+                        kb.zones = [kb.zones[0]; 4];
+                    }
+                    crate::settings::KeyboardType::FourZoneRgb => {}
+                }
                 self.state.busy = true;
                 self.ipc.send(IpcCommand::RunAction {
                     tag: ActionTag::SetKeyboard,
-                    request: Request::SetKeyboard {
-                        keyboard: self.state.kb_draft,
-                    },
+                    request: Request::SetKeyboard { keyboard: kb },
                 });
                 self.invalidate();
             }
@@ -956,6 +1028,22 @@ impl AppWindow {
                 self.sync_titles_and_tray();
                 self.update_poll_timer();
                 self.invalidate();
+            }
+            ActionId::SetOmenKeyAction(act) => {
+                self.state.settings.omen_key_action = act;
+                self.persist_settings();
+                self.invalidate();
+            }
+            ActionId::BrowseOmenTarget => {
+                if let Some(path) = crate::lab::pick_any_file(self.hwnd) {
+                    let s = path.to_string_lossy().to_string();
+                    self.state.settings.omen_key_target = s.clone();
+                    if self.state.active_input == Some(TextInputTarget::OmenKeyTarget) {
+                        self.state.input_buf = s;
+                    }
+                    self.persist_settings();
+                    self.invalidate();
+                }
             }
             ActionId::ToggleStartWithWindows => {
                 let next = !self.state.start_with_windows;
@@ -1751,8 +1839,12 @@ unsafe extern "system" fn wnd_proc(
             let event = (lparam.0 & 0xFFFF) as u32;
             match event {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
-                    let vf = app.state.settings.tray_slot2_fan;
-                    app.open_fans_for_visual(vf);
+                    if app.state.settings.tray_mode == TrayMode::TwoFans {
+                        let vf = app.state.settings.tray_slot2_fan;
+                        app.open_fans_for_visual(vf);
+                    } else {
+                        app.toggle_visibility();
+                    }
                 }
                 WM_RBUTTONUP => {
                     if let Some(tray) = &app.tray {

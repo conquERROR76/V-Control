@@ -5,7 +5,7 @@ use vcontrol_core::control::{Feature, GpuPower, MuxMode, MAX_MANUAL_RPM, MIN_MAN
 use vcontrol_core::protocol::ThermalMode;
 
 use crate::i18n::{self, Lang};
-use crate::settings::{is_builtin_profile, TrayMode, TrayTempDisplay};
+use crate::settings::{is_builtin_profile, KeyboardType, OmenKeyAction, TrayMode, TrayTempDisplay};
 use crate::state::{
     AppState, ConnectionState, FanModeTab, ModalState, Page, ServiceRowView, SliderTarget,
     TextInputTarget, ToastKind,
@@ -133,12 +133,15 @@ pub enum ActionId {
     // Profiles
     ApplyProfile(String),
     DeleteProfile(String),
+    ExportProfile(String),
+    ImportProfile,
     SaveProfile,
     ToggleAutoSwitchPower,
     CycleAcProfile,
     CycleBatteryProfile,
 
     // Keyboard
+    SetKeyboardType(KeyboardType),
     KeyboardTogglePower(bool),
     KeyboardSelectZone(Option<usize>),
     KeyboardColorPreset(usize),
@@ -158,6 +161,8 @@ pub enum ActionId {
     SetTrayMode(TrayMode),
     SetTraySlotFan { slot: usize, visual_fan: usize },
     SetTrayTempDisplay(TrayTempDisplay),
+    SetOmenKeyAction(OmenKeyAction),
+    BrowseOmenTarget,
     ToggleStartWithWindows,
     ToggleStartMinimized,
     SetMinimizeOnClose(bool),
@@ -331,6 +336,7 @@ pub struct ProfileCardLayout {
     pub is_builtin: bool,
     pub is_active: bool,
     pub apply_btn: ButtonItem,
+    pub export_btn: ButtonItem,
     pub delete_btn: Option<ButtonItem>,
 }
 
@@ -342,6 +348,7 @@ pub struct ProfilesPageLayout {
     pub save_row_y: f32,
     pub name_input: TextInputItem,
     pub save_btn: ButtonItem,
+    pub import_btn: ButtonItem,
 
     pub power_card: Rect,
     pub power_toggle_btn: ButtonItem,
@@ -369,15 +376,15 @@ pub struct ColorSwatch {
 pub struct KeyboardPageLayout {
     pub locked_banner: Option<BannerLayout>,
     pub card: Rect,
+    pub type_buttons: [ButtonItem; 3],
     pub on_btn: ButtonItem,
     pub off_btn: ButtonItem,
     pub apply_btn: ButtonItem,
-    pub all_zones_btn: ButtonItem,
+    pub all_zones_btn: Option<ButtonItem>,
     pub zone_tiles: Vec<KeyboardZoneTile>,
-    pub slider_r: SliderItem,
-    pub slider_g: SliderItem,
-    pub slider_b: SliderItem,
-    pub preview_swatch: Rect,
+    pub rgb_sliders: Option<[SliderItem; 3]>,
+    pub preview_swatch: Option<Rect>,
+    pub single_white_hint_rect: Option<Rect>,
     pub color_swatches: Vec<ColorSwatch>,
     pub theme_buttons: Vec<ButtonItem>,
 }
@@ -427,6 +434,7 @@ pub struct SettingsPageLayout {
     pub tray_card: Rect,
     pub tray_single_btn: ButtonItem,
     pub tray_two_btn: ButtonItem,
+    pub tray_two_temps_btn: ButtonItem,
     pub slot1_left_btn: Option<ButtonItem>,
     pub slot1_right_btn: Option<ButtonItem>,
     pub slot2_left_btn: Option<ButtonItem>,
@@ -441,6 +449,9 @@ pub struct SettingsPageLayout {
     pub start_min_btn: ButtonItem,
     pub close_tray_btn: ButtonItem,
     pub close_exit_btn: ButtonItem,
+    pub omen_action_btns: [ButtonItem; 3],
+    pub omen_target_input: Option<TextInputItem>,
+    pub omen_browse_btn: Option<ButtonItem>,
 
     pub about_card: Rect,
     pub update_auto_btn: ButtonItem,
@@ -1095,6 +1106,9 @@ impl UiLayout {
                     if card.apply_btn.enabled && card.apply_btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(card.apply_btn.action.clone()));
                     }
+                    if card.export_btn.enabled && card.export_btn.rect.contains(px, cy) {
+                        return Some(HitResult::Action(card.export_btn.action.clone()));
+                    }
                     if let Some(del) = &card.delete_btn {
                         if del.enabled && del.rect.contains(px, cy) {
                             return Some(HitResult::Action(del.action.clone()));
@@ -1106,6 +1120,9 @@ impl UiLayout {
                 }
                 if p.save_btn.enabled && p.save_btn.rect.contains(px, cy) {
                     return Some(HitResult::Action(p.save_btn.action.clone()));
+                }
+                if p.import_btn.enabled && p.import_btn.rect.contains(px, cy) {
+                    return Some(HitResult::Action(p.import_btn.action.clone()));
                 }
                 for btn in [
                     &p.power_toggle_btn,
@@ -1125,7 +1142,15 @@ impl UiLayout {
                         }
                     }
                 }
-                for btn in [&p.on_btn, &p.off_btn, &p.apply_btn, &p.all_zones_btn] {
+                for btn in &p.type_buttons {
+                    if btn.enabled && btn.rect.contains(px, cy) {
+                        return Some(HitResult::Action(btn.action.clone()));
+                    }
+                }
+                for btn in [Some(&p.on_btn), Some(&p.off_btn), Some(&p.apply_btn), p.all_zones_btn.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
                     if btn.enabled && btn.rect.contains(px, cy) {
                         return Some(HitResult::Action(btn.action.clone()));
                     }
@@ -1139,10 +1164,12 @@ impl UiLayout {
                         }
                     }
                 }
-                for sl in [&p.slider_r, &p.slider_g, &p.slider_b] {
-                    if sl.enabled && sl.rect.contains(px, cy) {
-                        let v = ((px - sl.track.x) / sl.track.w.max(1.0)).clamp(0.0, 1.0);
-                        return Some(HitResult::Slider(sl.target, v));
+                if let Some(sliders) = &p.rgb_sliders {
+                    for sl in sliders {
+                        if sl.enabled && sl.rect.contains(px, cy) {
+                            let v = ((px - sl.track.x) / sl.track.w.max(1.0)).clamp(0.0, 1.0);
+                            return Some(HitResult::Slider(sl.target, v));
+                        }
                     }
                 }
                 for sw in &p.color_swatches {
@@ -1186,9 +1213,15 @@ impl UiLayout {
                 }
             }
             PageLayout::Settings(p) => {
+                if let Some(inp) = &p.omen_target_input {
+                    if inp.enabled && inp.rect.contains(px, cy) {
+                        return Some(HitResult::Action(ActionId::FocusInput(inp.target)));
+                    }
+                }
                 let btns = [
                     Some(&p.tray_single_btn),
                     Some(&p.tray_two_btn),
+                    Some(&p.tray_two_temps_btn),
                     p.slot1_left_btn.as_ref(),
                     p.slot1_right_btn.as_ref(),
                     p.slot2_left_btn.as_ref(),
@@ -1201,6 +1234,10 @@ impl UiLayout {
                     Some(&p.start_min_btn),
                     Some(&p.close_tray_btn),
                     Some(&p.close_exit_btn),
+                    Some(&p.omen_action_btns[0]),
+                    Some(&p.omen_action_btns[1]),
+                    Some(&p.omen_action_btns[2]),
+                    p.omen_browse_btn.as_ref(),
                     Some(&p.update_auto_btn),
                     Some(&p.check_updates_btn),
                     p.open_release_btn.as_ref(),
@@ -1237,9 +1274,11 @@ impl UiLayout {
                 None
             }
             PageLayout::Keyboard(p) => {
-                for sl in [&p.slider_r, &p.slider_g, &p.slider_b] {
-                    if sl.target == target {
-                        return Some(sl.track);
+                if let Some(sliders) = &p.rgb_sliders {
+                    for sl in sliders {
+                        if sl.target == target {
+                            return Some(sl.track);
+                        }
                     }
                 }
                 None
@@ -1345,14 +1384,22 @@ fn compute_status_page(
         },
         MetricTile {
             rect: Rect::new(inner_x, cy + tile_h + gap, tile_w, tile_h),
-            label: s.metric_fan_left.into(),
+            label: format!(
+                "{} · {}",
+                s.metric_fan_left,
+                if state.visual_to_hw_fan(0) == 0 { "CPU" } else { "GPU" }
+            ),
             value: state.format_fan_visual(0),
             accent: false,
             danger: state.thermal_override_active(),
         },
         MetricTile {
             rect: Rect::new(inner_x + (tile_w + gap), cy + tile_h + gap, tile_w, tile_h),
-            label: s.metric_fan_right.into(),
+            label: format!(
+                "{} · {}",
+                s.metric_fan_right,
+                if state.visual_to_hw_fan(1) == 0 { "CPU" } else { "GPU" }
+            ),
             value: state.format_fan_visual(1),
             accent: false,
             danger: state.thermal_override_active(),
@@ -1820,7 +1867,8 @@ fn compute_profiles_page(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(&profile.name));
 
-        let apply_w = 88.0;
+        let apply_w = 82.0;
+        let export_w = 78.0;
         let apply_btn = ButtonItem {
             rect: Rect::new(
                 rect.right() - 12.0 - apply_w,
@@ -1841,9 +1889,21 @@ fn compute_profiles_page(
             },
             enabled: state.can_apply_profile(&profile),
         };
+        let export_btn = ButtonItem {
+            rect: Rect::new(
+                apply_btn.rect.x - 6.0 - export_w,
+                rect.bottom() - 36.0,
+                export_w,
+                26.0,
+            ),
+            label: s.profile_export.into(),
+            action: ActionId::ExportProfile(profile.name.clone()),
+            style: ButtonStyle::Secondary,
+            enabled: true,
+        };
         let delete_btn = if !builtin {
             Some(ButtonItem {
-                rect: Rect::new(apply_btn.rect.x - 66.0, rect.bottom() - 36.0, 60.0, 26.0),
+                rect: Rect::new(export_btn.rect.x - 62.0, rect.bottom() - 36.0, 56.0, 26.0),
                 label: s.profile_delete.into(),
                 action: ActionId::DeleteProfile(profile.name.clone()),
                 style: ButtonStyle::Danger,
@@ -1860,6 +1920,7 @@ fn compute_profiles_page(
             is_builtin: builtin,
             is_active,
             apply_btn,
+            export_btn,
             delete_btn,
         });
     }
@@ -1867,9 +1928,10 @@ fn compute_profiles_page(
     let rows = cards.len().div_ceil(2);
     cy += rows as f32 * (tile_h + gap) + 8.0;
 
-    // Save current settings as custom profile
+    // Save current settings as custom profile + Import from file
     let save_row_y = cy;
-    let save_w = 148.0;
+    let save_w = 136.0;
+    let import_w = 148.0;
     let input_y = save_row_y + 26.0;
     let focused = state.active_input == Some(TextInputTarget::ProfileName);
     let name_text = if focused {
@@ -1878,7 +1940,7 @@ fn compute_profiles_page(
         state.profile_name_draft.clone()
     };
     let name_input = TextInputItem {
-        rect: Rect::new(inner_x, input_y, inner_w - save_w - 10.0, 32.0),
+        rect: Rect::new(inner_x, input_y, (inner_w - save_w - import_w - 20.0).max(160.0), 32.0),
         text: name_text,
         placeholder: s.profile_name_placeholder.into(),
         target: TextInputTarget::ProfileName,
@@ -1890,6 +1952,13 @@ fn compute_profiles_page(
         label: s.profile_save_btn.into(),
         action: ActionId::SaveProfile,
         style: ButtonStyle::Primary,
+        enabled: true,
+    };
+    let import_btn = ButtonItem {
+        rect: Rect::new(save_btn.rect.right() + 10.0, input_y, import_w, 32.0),
+        label: s.profile_import.into(),
+        action: ActionId::ImportProfile,
+        style: ButtonStyle::Secondary,
         enabled: true,
     };
 
@@ -1954,6 +2023,7 @@ fn compute_profiles_page(
             save_row_y,
             name_input,
             save_btn,
+            import_btn,
             power_card,
             power_toggle_btn,
             ac_profile_btn,
@@ -1985,6 +2055,47 @@ fn compute_keyboard_page(
 
     let card_y = y;
     let mut cy = card_y + 50.0;
+    let kb_type = state.settings.keyboard_type;
+
+    // Keyboard hardware type selector row (4-Zone RGB / Single-Zone RGB / Single White)
+    let type_w = 142.0;
+    let type_x = inner_x + 152.0;
+    let type_buttons = [
+        ButtonItem {
+            rect: Rect::new(type_x, cy, type_w, 28.0),
+            label: s.kb_type_four_zone.into(),
+            action: ActionId::SetKeyboardType(KeyboardType::FourZoneRgb),
+            style: if kb_type == KeyboardType::FourZoneRgb {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+        ButtonItem {
+            rect: Rect::new(type_x + type_w + 6.0, cy, type_w, 28.0),
+            label: s.kb_type_single_rgb.into(),
+            action: ActionId::SetKeyboardType(KeyboardType::SingleZoneRgb),
+            style: if kb_type == KeyboardType::SingleZoneRgb {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+        ButtonItem {
+            rect: Rect::new(type_x + (type_w + 6.0) * 2.0, cy, type_w, 28.0),
+            label: s.kb_type_single_white.into(),
+            action: ActionId::SetKeyboardType(KeyboardType::SingleWhite),
+            style: if kb_type == KeyboardType::SingleWhite {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+    ];
+    cy += 42.0;
 
     // Power On/Off + Apply row
     let on_btn = ButtonItem {
@@ -2019,94 +2130,117 @@ fn compute_keyboard_page(
     };
     cy += 48.0;
 
-    // 4-Zone keyboard visual selector
-    let all_w = 114.0;
-    let all_zones_btn = ButtonItem {
-        rect: Rect::new(inner_x, cy, all_w, 56.0),
-        label: s.kb_all_zones.into(),
-        action: ActionId::KeyboardSelectZone(None),
-        style: if state.kb_selected_zone.is_none() {
-            ButtonStyle::SegmentActive
-        } else {
-            ButtonStyle::Secondary
-        },
-        enabled: writable,
-    };
-    let zones_x = all_zones_btn.rect.right() + 10.0;
-    let z_gap = 8.0;
-    let z_w = (inner_x + inner_w - zones_x - z_gap * 3.0) / 4.0;
-    let mut zone_tiles = Vec::with_capacity(4);
-    for i in 0..4 {
-        zone_tiles.push(KeyboardZoneTile {
-            zone_idx: i,
-            rect: Rect::new(zones_x + i as f32 * (z_w + z_gap), cy, z_w, 56.0),
-            rgb: state.kb_draft.zones[i],
-            selected: state.kb_selected_zone == Some(i) || state.kb_selected_zone.is_none(),
-        });
-    }
-    cy += 74.0;
-
-    // RGB Sliders + live preview swatch
-    let rgb = state.kb_active_rgb();
-    let swatch_w = 112.0;
-    let slider_x = inner_x + 34.0;
-    let slider_w = inner_w - swatch_w - 94.0;
-
-    let make_rgb_slider = |ry: f32, val: u8, target: SliderTarget, accent: Color| -> SliderItem {
-        let track = Rect::new(slider_x, ry + 8.0, slider_w, 8.0);
-        SliderItem {
-            rect: Rect::new(track.x - 6.0, ry - 2.0, track.w + 12.0, 28.0),
-            track,
-            value_01: val as f32 / 255.0,
-            target,
-            enabled: writable && state.kb_draft.on,
-            accent,
-        }
-    };
-    let slider_r = make_rgb_slider(cy, rgb[0], SliderTarget::KeyboardR, Color::rgb(0xF87171));
-    let slider_g = make_rgb_slider(
-        cy + 34.0,
-        rgb[1],
-        SliderTarget::KeyboardG,
-        Color::rgb(0x34D399),
-    );
-    let slider_b = make_rgb_slider(
-        cy + 68.0,
-        rgb[2],
-        SliderTarget::KeyboardB,
-        Color::rgb(0x38BDF8),
-    );
-    let preview_swatch = Rect::new(inner_x + inner_w - swatch_w, cy, swatch_w, 92.0);
-    cy += 110.0;
-
-    // Color preset swatches
-    let mut color_swatches = Vec::with_capacity(KB_COLOR_PRESETS.len());
-    let sw_gap = 8.0;
-    let sw_w = (inner_w - sw_gap * 7.0) / 8.0;
-    for (i, (c_rgb, _)) in KB_COLOR_PRESETS.iter().enumerate() {
-        color_swatches.push(ColorSwatch {
-            index: i,
-            rect: Rect::new(inner_x + i as f32 * (sw_w + sw_gap), cy + 22.0, sw_w, 30.0),
-            rgb: *c_rgb,
-            enabled: writable && state.kb_draft.on,
-        });
-    }
-    cy += 68.0;
-
-    // Multi-zone theme presets
-    let mut theme_buttons = Vec::with_capacity(KB_THEME_PRESETS.len());
-    let th_gap = 8.0;
-    let th_w = (inner_w - th_gap * 3.0) / 4.0;
-    for (i, (name, _)) in KB_THEME_PRESETS.iter().enumerate() {
-        theme_buttons.push(ButtonItem {
-            rect: Rect::new(inner_x + i as f32 * (th_w + th_gap), cy + 22.0, th_w, 32.0),
-            label: (*name).into(),
-            action: ActionId::KeyboardThemePreset(i),
-            style: ButtonStyle::Secondary,
+    let (all_zones_btn, zone_tiles) = if kb_type == KeyboardType::FourZoneRgb {
+        let all_w = 114.0;
+        let all_btn = ButtonItem {
+            rect: Rect::new(inner_x, cy, all_w, 56.0),
+            label: s.kb_all_zones.into(),
+            action: ActionId::KeyboardSelectZone(None),
+            style: if state.kb_selected_zone.is_none() {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
             enabled: writable,
-        });
-    }
-    cy += 70.0;
+        };
+        let zones_x = all_btn.rect.right() + 10.0;
+        let z_gap = 8.0;
+        let z_w = (inner_x + inner_w - zones_x - z_gap * 3.0) / 4.0;
+        let mut tiles = Vec::with_capacity(4);
+        for i in 0..4 {
+            tiles.push(KeyboardZoneTile {
+                zone_idx: i,
+                rect: Rect::new(zones_x + i as f32 * (z_w + z_gap), cy, z_w, 56.0),
+                rgb: state.kb_draft.zones[i],
+                selected: state.kb_selected_zone == Some(i) || state.kb_selected_zone.is_none(),
+            });
+        }
+        cy += 74.0;
+        (Some(all_btn), tiles)
+    } else {
+        (None, Vec::new())
+    };
+
+    let (rgb_sliders, preview_swatch, single_white_hint_rect, color_swatches, theme_buttons) =
+        if kb_type == KeyboardType::SingleWhite {
+            let hint_rect = Rect::new(inner_x, cy, inner_w, 48.0);
+            cy += 62.0;
+            (None, None, Some(hint_rect), Vec::new(), Vec::new())
+        } else {
+            let rgb = state.kb_active_rgb();
+            let swatch_w = 112.0;
+            let slider_x = inner_x + 34.0;
+            let slider_w = inner_w - swatch_w - 94.0;
+
+            let make_rgb_slider =
+                |ry: f32, val: u8, target: SliderTarget, accent: Color| -> SliderItem {
+                    let track = Rect::new(slider_x, ry + 8.0, slider_w, 8.0);
+                    SliderItem {
+                        rect: Rect::new(track.x - 6.0, ry - 2.0, track.w + 12.0, 28.0),
+                        track,
+                        value_01: val as f32 / 255.0,
+                        target,
+                        enabled: writable && state.kb_draft.on,
+                        accent,
+                    }
+                };
+            let sliders = [
+                make_rgb_slider(cy, rgb[0], SliderTarget::KeyboardR, Color::rgb(0xF87171)),
+                make_rgb_slider(
+                    cy + 34.0,
+                    rgb[1],
+                    SliderTarget::KeyboardG,
+                    Color::rgb(0x34D399),
+                ),
+                make_rgb_slider(
+                    cy + 68.0,
+                    rgb[2],
+                    SliderTarget::KeyboardB,
+                    Color::rgb(0x38BDF8),
+                ),
+            ];
+            let preview = Rect::new(inner_x + inner_w - swatch_w, cy, swatch_w, 92.0);
+            cy += 110.0;
+
+            let mut swatches = Vec::with_capacity(KB_COLOR_PRESETS.len());
+            let sw_gap = 8.0;
+            let sw_w = (inner_w - sw_gap * 7.0) / 8.0;
+            for (i, (c_rgb, _)) in KB_COLOR_PRESETS.iter().enumerate() {
+                swatches.push(ColorSwatch {
+                    index: i,
+                    rect: Rect::new(inner_x + i as f32 * (sw_w + sw_gap), cy + 22.0, sw_w, 30.0),
+                    rgb: *c_rgb,
+                    enabled: writable && state.kb_draft.on,
+                });
+            }
+            cy += 68.0;
+
+            let themes = if kb_type == KeyboardType::FourZoneRgb {
+                let mut btns = Vec::with_capacity(KB_THEME_PRESETS.len());
+                let th_gap = 8.0;
+                let th_w = (inner_w - th_gap * 3.0) / 4.0;
+                for (i, (name, _)) in KB_THEME_PRESETS.iter().enumerate() {
+                    btns.push(ButtonItem {
+                        rect: Rect::new(
+                            inner_x + i as f32 * (th_w + th_gap),
+                            cy + 22.0,
+                            th_w,
+                            32.0,
+                        ),
+                        label: (*name).into(),
+                        action: ActionId::KeyboardThemePreset(i),
+                        style: ButtonStyle::Secondary,
+                        enabled: writable,
+                    });
+                }
+                cy += 70.0;
+                btns
+            } else {
+                Vec::new()
+            };
+
+            (Some(sliders), Some(preview), None, swatches, themes)
+        };
 
     let card = Rect::new(card_x, card_y, card_w, cy - card_y);
     y = card.bottom();
@@ -2115,15 +2249,15 @@ fn compute_keyboard_page(
         KeyboardPageLayout {
             locked_banner,
             card,
+            type_buttons,
             on_btn,
             off_btn,
             apply_btn,
             all_zones_btn,
             zone_tiles,
-            slider_r,
-            slider_g,
-            slider_b,
+            rgb_sliders,
             preview_swatch,
+            single_white_hint_rect,
             color_swatches,
             theme_buttons,
         },
@@ -2412,8 +2546,9 @@ fn compute_settings_page(
     let tray_y = y;
     let mut cy = tray_y + 46.0;
     let ctrl_x = inner_x + 250.0;
-    let two_btn_w = 186.0;
-    let single_btn_w = 166.0;
+    let single_btn_w = 132.0;
+    let two_btn_w = 152.0;
+    let two_temps_w = 186.0;
 
     let tray_single_btn = ButtonItem {
         rect: Rect::new(ctrl_x, cy, single_btn_w, 30.0),
@@ -2427,10 +2562,21 @@ fn compute_settings_page(
         enabled: true,
     };
     let tray_two_btn = ButtonItem {
-        rect: Rect::new(tray_single_btn.rect.right() + 8.0, cy, two_btn_w, 30.0),
+        rect: Rect::new(tray_single_btn.rect.right() + 6.0, cy, two_btn_w, 30.0),
         label: s.setting_tray_two.into(),
         action: ActionId::SetTrayMode(TrayMode::TwoFans),
         style: if state.settings.tray_mode == TrayMode::TwoFans {
+            ButtonStyle::SegmentActive
+        } else {
+            ButtonStyle::Secondary
+        },
+        enabled: true,
+    };
+    let tray_two_temps_btn = ButtonItem {
+        rect: Rect::new(tray_two_btn.rect.right() + 6.0, cy, two_temps_w, 30.0),
+        label: s.setting_tray_two_temps.into(),
+        action: ActionId::SetTrayMode(TrayMode::TwoTemps),
+        style: if state.settings.tray_mode == TrayMode::TwoTemps {
             ButtonStyle::SegmentActive
         } else {
             ButtonStyle::Secondary
@@ -2650,7 +2796,79 @@ fn compute_settings_page(
         },
         enabled: true,
     };
-    gcy += 44.0;
+    gcy += 42.0;
+
+    // OMEN Key custom action row
+    let omen_w = 152.0;
+    let omen_act = state.settings.omen_key_action;
+    let omen_action_btns = [
+        ButtonItem {
+            rect: Rect::new(ctrl_x, gcy, omen_w, 28.0),
+            label: s.setting_omen_toggle.into(),
+            action: ActionId::SetOmenKeyAction(OmenKeyAction::ToggleWindow),
+            style: if omen_act == OmenKeyAction::ToggleWindow {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+        ButtonItem {
+            rect: Rect::new(ctrl_x + omen_w + 6.0, gcy, omen_w, 28.0),
+            label: s.setting_omen_cycle.into(),
+            action: ActionId::SetOmenKeyAction(OmenKeyAction::CycleProfile),
+            style: if omen_act == OmenKeyAction::CycleProfile {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+        ButtonItem {
+            rect: Rect::new(ctrl_x + (omen_w + 6.0) * 2.0, gcy, omen_w + 16.0, 28.0),
+            label: s.setting_omen_custom.into(),
+            action: ActionId::SetOmenKeyAction(OmenKeyAction::LaunchCustom),
+            style: if omen_act == OmenKeyAction::LaunchCustom {
+                ButtonStyle::SegmentActive
+            } else {
+                ButtonStyle::Secondary
+            },
+            enabled: true,
+        },
+    ];
+    gcy += 38.0;
+
+    let (omen_target_input, omen_browse_btn) = if omen_act == OmenKeyAction::LaunchCustom {
+        let browse_w = 96.0;
+        let avail_w = (inner_x + inner_w - ctrl_x - browse_w - 8.0).max(200.0);
+        let focused = state.active_input == Some(TextInputTarget::OmenKeyTarget);
+        let text = if focused {
+            state.input_buf.clone()
+        } else {
+            state.settings.omen_key_target.clone()
+        };
+        let inp = TextInputItem {
+            rect: Rect::new(ctrl_x, gcy, avail_w, 30.0),
+            text,
+            placeholder: s.setting_omen_target_placeholder.into(),
+            target: TextInputTarget::OmenKeyTarget,
+            focused,
+            enabled: true,
+        };
+        let browse = ButtonItem {
+            rect: Rect::new(inp.rect.right() + 8.0, gcy, browse_w, 30.0),
+            label: s.btn_browse.into(),
+            action: ActionId::BrowseOmenTarget,
+            style: ButtonStyle::Secondary,
+            enabled: true,
+        };
+        gcy += 42.0;
+        (Some(inp), Some(browse))
+    } else {
+        (None, None)
+    };
+
+    gcy += 6.0;
     let general_card = Rect::new(card_x, gen_y, card_w, gcy - gen_y);
     y = general_card.bottom() + 12.0;
 
@@ -2698,6 +2916,7 @@ fn compute_settings_page(
             tray_card,
             tray_single_btn,
             tray_two_btn,
+            tray_two_temps_btn,
             slot1_left_btn,
             slot1_right_btn,
             slot2_left_btn,
@@ -2711,6 +2930,9 @@ fn compute_settings_page(
             start_min_btn,
             close_tray_btn,
             close_exit_btn,
+            omen_action_btns,
+            omen_target_input,
+            omen_browse_btn,
             about_card,
             update_auto_btn,
             check_updates_btn,
