@@ -15,7 +15,7 @@ use windows_service::service_dispatcher;
 
 use crate::install::SERVICE_NAME;
 use crate::ipc::ShutdownSignal;
-use crate::{ServiceRuntime, run_service_runtime};
+use crate::{run_service_runtime, ServiceRuntime};
 
 define_windows_service!(ffi_service_main, vcontrol_service_main);
 
@@ -23,13 +23,17 @@ pub fn start_windows_service() -> windows_service::Result<()> {
     service_dispatcher::start(SERVICE_NAME, ffi_service_main)
 }
 
-fn vcontrol_service_main(_arguments: Vec<OsString>) {
-    if let Err(err) = run_scm_service() {
+fn vcontrol_service_main(arguments: Vec<OsString>) {
+    if let Err(err) = run_scm_service(
+        arguments
+            .iter()
+            .any(|arg| arg == crate::install::ENSURE_ARG),
+    ) {
         eprintln!("VControlSvc fatal error: {err}");
     }
 }
 
-fn run_scm_service() -> Result<(), String> {
+fn run_scm_service(resuming: bool) -> Result<(), String> {
     let shutdown = Arc::new(ShutdownSignal::new()?);
     let runtime = Arc::new(ServiceRuntime::new());
 
@@ -40,14 +44,16 @@ fn run_scm_service() -> Result<(), String> {
         match control_event {
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
             ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
-                runtime_cb.on_suspend_or_shutdown();
+                // The runtime drains IPC and verifies handback before stopping WMI.
                 shutdown_cb.trigger();
                 ServiceControlHandlerResult::NoError
             }
             ServiceControl::PowerEvent(param) => {
                 match param {
                     PowerEventParam::Suspend => {
-                        runtime_cb.on_suspend_or_shutdown();
+                        if let Err(err) = runtime_cb.suspend() {
+                            eprintln!("suspend handback: {err}");
+                        }
                     }
                     PowerEventParam::ResumeAutomatic | PowerEventParam::ResumeSuspend => {
                         // Spawn off SCM callback thread so profile reapply never blocks SCM.
@@ -80,8 +86,7 @@ fn run_scm_service() -> Result<(), String> {
         })
         .map_err(|e| format!("set_service_status(Running) failed: {e}"))?;
 
-    let run_result = run_service_runtime(runtime.clone(), shutdown.clone());
-    runtime.on_suspend_or_shutdown();
+    let run_result = run_service_runtime(runtime, shutdown, resuming);
 
     let exit_code = if run_result.is_ok() { 0 } else { 1 };
     let _ = status_handle.set_service_status(ServiceStatus {

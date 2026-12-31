@@ -61,10 +61,14 @@ pub struct UiSettings {
     pub omen_key_target: String,
     /// Non-intrusive GitHub Releases check on startup (never downloads/installs).
     pub check_updates_on_start: bool,
-    /// Clicking X hides to tray instead of exiting.
+    #[serde(default)]
+    pub first_close_notice_shown: bool,
+    /// Legacy field kept for round trips. WM_CLOSE always hides the window.
     pub minimize_to_tray_on_close: bool,
     /// Passed to per-user Windows Run entry (`--minimized`).
     pub start_minimized: bool,
+    /// A later explicit opt-out takes precedence over a retained shutdown snapshot.
+    pub autostart_opt_out: bool,
     /// Auto-switch profile when AC / battery power changes.
     pub auto_switch_power: bool,
     pub ac_profile_name: String,
@@ -87,8 +91,10 @@ impl Default for UiSettings {
             omen_key_action: OmenKeyAction::ToggleWindow,
             omen_key_target: String::new(),
             check_updates_on_start: true,
+            first_close_notice_shown: false,
             minimize_to_tray_on_close: true,
             start_minimized: true,
+            autostart_opt_out: false,
             auto_switch_power: false,
             ac_profile_name: "Performance".to_string(),
             battery_profile_name: "Quiet".to_string(),
@@ -98,6 +104,10 @@ impl Default for UiSettings {
 }
 
 impl UiSettings {
+    pub fn should_restore_autostart(&self, saved: Option<bool>, registered: bool) -> bool {
+        saved == Some(true) && !registered && !self.autostart_opt_out
+    }
+
     pub fn sanitize(&mut self) {
         self.tray_slot1_fan = self.tray_slot1_fan.min(1);
         self.tray_slot2_fan = self.tray_slot2_fan.min(1);
@@ -267,6 +277,29 @@ mod tests {
         for p in &list {
             assert!(p.fans.validate().is_ok(), "profile {} invalid", p.name);
         }
+    }
+
+    #[test]
+    fn first_close_notice_is_opt_in_for_legacy_settings() {
+        let mut settings: UiSettings =
+            serde_json::from_str(r#"{"minimize_to_tray_on_close":false}"#).unwrap();
+        assert!(!settings.first_close_notice_shown);
+        settings.first_close_notice_shown = true;
+        let json = serde_json::to_string(&settings).unwrap();
+        let saved: UiSettings = serde_json::from_str(&json).unwrap();
+        assert!(saved.first_close_notice_shown);
+        assert!(!saved.minimize_to_tray_on_close);
+    }
+
+    #[test]
+    fn retained_autostart_is_restored_only_until_an_explicit_opt_out() {
+        let mut settings: UiSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.should_restore_autostart(Some(true), false));
+        assert!(!settings.should_restore_autostart(Some(true), true));
+        assert!(!settings.should_restore_autostart(Some(false), false));
+        assert!(!settings.should_restore_autostart(None, false));
+        settings.autostart_opt_out = true;
+        assert!(!settings.should_restore_autostart(Some(true), false));
     }
 
     #[test]

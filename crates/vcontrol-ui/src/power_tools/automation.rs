@@ -109,8 +109,8 @@ impl AutomationState {
     }
 
     pub fn restore_all(&mut self) {
-        self.restore_hz_with(&WinDisplayBackend);
         self.restore_boost_with(&WinBoostBackend);
+        self.restore_hz_with(&WinDisplayBackend);
     }
 
     pub fn toggle_hz_with<D: DisplayBackend>(&mut self, state: &AppState, display: &D) {

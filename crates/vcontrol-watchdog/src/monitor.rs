@@ -1,6 +1,5 @@
-//! Watchdog state machine: monitors `%ProgramData%\V-Control\heartbeat` and
-//! triggers safe 3-step BIOS Auto handback if the service goes stale while a
-//! non-Auto thermal mode or manual/curve fan override is active.
+//! Restore BIOS Auto on unexpected process death or a stale heartbeat.
+//! A crash can precede the heartbeat that would record a new override.
 //!
 //! Strictly does nothing unless `Thermal` or `Fan` is verified for the live
 //! hardware `(board_id, bios_version)` in `boards/*.json` or the admin-only
@@ -9,48 +8,21 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
 use vcontrol_core::board::{self, VerifiedFeaturesFile};
-use vcontrol_core::control::{FanSetting, Feature};
-use vcontrol_core::protocol::{self, ThermalMode};
+use vcontrol_core::control::Feature;
+use vcontrol_core::handback::{restore_auto_verified, HandbackBackend};
+use vcontrol_core::protocol::{self, Heartbeat as HeartbeatPayload, LifecycleState};
 
 /// Service writes heartbeat every 1s; >10s without an update is considered stale.
 pub const STALE_THRESHOLD_MS: u64 = 10_000;
-/// Safe settling delay between `0x27 {0}` and `0x1A` during Auto handback.
-pub const HANDBACK_SETTLE_DELAY: Duration = Duration::from_millis(250);
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HeartbeatPayload {
-    pub pid: u32,
-    pub unix_ms: u64,
-    pub board_id: String,
-    pub bios_version: String,
-    pub mode_changed: bool,
-    pub current_mode: Option<ThermalMode>,
-    #[serde(default)]
-    pub fan_override_active: bool,
-    #[serde(default)]
-    pub fan_setting: FanSetting,
-}
-
-impl HeartbeatPayload {
-    pub fn requires_handback(&self) -> bool {
-        self.fan_override_active
-            || !matches!(self.fan_setting, FanSetting::Auto)
-            || (self.mode_changed && self.current_mode != Some(ThermalMode::Auto))
-    }
-}
 
 pub trait HeartbeatSource: Send + Sync {
+    fn user_shutdown(&self) -> bool;
+    fn pid_alive(&self, pid: u32) -> bool;
     fn read_heartbeat(&self) -> Option<HeartbeatPayload>;
     fn read_verified_features(&self) -> Option<VerifiedFeaturesFile> {
         None
     }
-}
-
-pub trait WatchdogHardware: Send + Sync {
-    fn set_max_fan_off(&self) -> Result<(), String>;
-    fn restore_bios_auto(&self) -> Result<(), String>;
 }
 
 pub trait Clock: Send + Sync {
@@ -90,6 +62,31 @@ impl FileHeartbeatSource {
 }
 
 impl HeartbeatSource for FileHeartbeatSource {
+    fn user_shutdown(&self) -> bool {
+        let path = self.heartbeat_path.with_file_name(protocol::LIFECYCLE_FILE);
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<LifecycleState>(&b).ok())
+            .is_some_and(|state| state.user_shutdown)
+    }
+
+    fn pid_alive(&self, pid: u32) -> bool {
+        use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return false;
+            };
+            let mut code = 0;
+            let alive =
+                GetExitCodeProcess(handle, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
+            let _ = CloseHandle(handle);
+            alive
+        }
+    }
+
     fn read_heartbeat(&self) -> Option<HeartbeatPayload> {
         let content = std::fs::read_to_string(&self.heartbeat_path).ok()?;
         serde_json::from_str::<HeartbeatPayload>(&content).ok()
@@ -107,13 +104,14 @@ pub enum PollOutcome {
     ReadOnlyNoOp,
     NoHeartbeat,
     Fresh,
-    StaleButAuto,
+    UserShutdown,
+    IntentionalShutdown,
     AlreadyHandled,
     HandbackTriggered,
     HandbackFailed,
 }
 
-pub struct WatchdogEngine<S: HeartbeatSource, H: WatchdogHardware, C: Clock> {
+pub struct WatchdogEngine<S: HeartbeatSource, H: HandbackBackend, C: Clock> {
     source: S,
     hw: H,
     clock: C,
@@ -122,14 +120,8 @@ pub struct WatchdogEngine<S: HeartbeatSource, H: WatchdogHardware, C: Clock> {
     last_handled_heartbeat_ms: Option<u64>,
 }
 
-impl<S: HeartbeatSource, H: WatchdogHardware, C: Clock> WatchdogEngine<S, H, C> {
-    pub fn new(
-        source: S,
-        hw: H,
-        clock: C,
-        hw_board_id: String,
-        hw_bios_version: String,
-    ) -> Self {
+impl<S: HeartbeatSource, H: HandbackBackend, C: Clock> WatchdogEngine<S, H, C> {
+    pub fn new(source: S, hw: H, clock: C, hw_board_id: String, hw_bios_version: String) -> Self {
         Self {
             source,
             hw,
@@ -148,6 +140,11 @@ impl<S: HeartbeatSource, H: WatchdogHardware, C: Clock> WatchdogEngine<S, H, C> 
     }
 
     pub fn poll_once(&mut self) -> PollOutcome {
+        // A persistent user shutdown also applies on unverified boards and
+        // before the service has ever written a heartbeat.
+        if self.source.user_shutdown() {
+            return PollOutcome::UserShutdown;
+        }
         // Hard gate: MUST do nothing unless Thermal or Fan is verified for live hardware board+BIOS.
         if !self.writes_allowed() {
             return PollOutcome::ReadOnlyNoOp;
@@ -157,41 +154,31 @@ impl<S: HeartbeatSource, H: WatchdogHardware, C: Clock> WatchdogEngine<S, H, C> 
             return PollOutcome::NoHeartbeat;
         };
 
+        if hb.clean_exit {
+            return PollOutcome::IntentionalShutdown;
+        }
         let now = self.clock.now_unix_ms();
         let age_ms = now.saturating_sub(hb.unix_ms);
-        if age_ms <= STALE_THRESHOLD_MS {
+        if self.source.pid_alive(hb.pid) && age_ms <= STALE_THRESHOLD_MS {
             // Fresh heartbeat: clear previous handled marker so future stalls are caught.
             self.last_handled_heartbeat_ms = None;
             return PollOutcome::Fresh;
-        }
-
-        // Stale heartbeat: intervene if Max, Performance, Manual, Curve, or thermal override was active.
-        if !hb.requires_handback() {
-            return PollOutcome::StaleButAuto;
         }
 
         if self.last_handled_heartbeat_ms == Some(hb.unix_ms) {
             return PollOutcome::AlreadyHandled;
         }
 
-        // Safe 3-step handback: 0x27 {0} -> settle pause -> 0x1A restore Auto (never 0x2E).
-        match self.perform_safe_handback() {
+        match restore_auto_verified(&self.hw, hb.manual_target(), |d| self.clock.sleep(d)) {
             Ok(()) => {
                 self.last_handled_heartbeat_ms = Some(hb.unix_ms);
                 PollOutcome::HandbackTriggered
             }
-            Err(_) => PollOutcome::HandbackFailed,
+            Err(err) => {
+                eprintln!("watchdog handback failed: {err}");
+                PollOutcome::HandbackFailed
+            }
         }
-    }
-
-    fn perform_safe_handback(&self) -> Result<(), String> {
-        if !self.writes_allowed() {
-            return Ok(());
-        }
-        self.hw.set_max_fan_off()?;
-        self.clock.sleep(HANDBACK_SETTLE_DELAY);
-        self.hw.restore_bios_auto()?;
-        Ok(())
     }
 }
 
@@ -199,10 +186,13 @@ impl<S: HeartbeatSource, H: WatchdogHardware, C: Clock> WatchdogEngine<S, H, C> 
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
-    use vcontrol_core::control::CurvePoint;
+    use vcontrol_core::control::{CurvePoint, FanSetting};
+    use vcontrol_core::protocol::ThermalMode;
 
     #[derive(Clone, Default)]
     struct FakeSource {
+        dead: bool,
+        shutdown: bool,
         hb: Arc<Mutex<Option<HeartbeatPayload>>>,
         verified: Arc<Mutex<Option<VerifiedFeaturesFile>>>,
     }
@@ -224,6 +214,13 @@ mod tests {
     }
 
     impl HeartbeatSource for FakeSource {
+        fn pid_alive(&self, _: u32) -> bool {
+            !self.dead
+        }
+        fn user_shutdown(&self) -> bool {
+            self.shutdown
+        }
+
         fn read_heartbeat(&self) -> Option<HeartbeatPayload> {
             self.hb.lock().unwrap().clone()
         }
@@ -235,6 +232,7 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct FakeHw {
+        failures: Arc<Mutex<usize>>,
         calls: Arc<Mutex<Vec<String>>>,
     }
 
@@ -244,21 +242,34 @@ mod tests {
         }
     }
 
-    impl WatchdogHardware for FakeHw {
-        fn set_max_fan_off(&self) -> Result<(), String> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push("0x27:set_max_fan(false)".into());
-            Ok(())
-        }
-
-        fn restore_bios_auto(&self) -> Result<(), String> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push("0x1A:restore_bios_auto(1)".into());
-            Ok(())
+    impl HandbackBackend for FakeHw {
+        fn handback_call(&self, op: u32, payload: [u8; 4]) -> Result<Vec<u8>, String> {
+            match op {
+                0x27 => self
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .push("0x27:set_max_fan(false)".into()),
+                0x28 => return Ok(vec![0; 4]),
+                0x1a => {
+                    assert_eq!(payload, [1, 0, 0, 0]);
+                    self.calls
+                        .lock()
+                        .unwrap()
+                        .push("0x1A:restore_bios_auto(1)".into());
+                }
+                0x26 => return Ok(vec![0]),
+                0x2d => {
+                    let mut n = self.failures.lock().unwrap();
+                    if *n != 0 {
+                        *n -= 1;
+                        return Err("telemetry failure".into());
+                    }
+                    return Ok(vec![32, 33]);
+                }
+                _ => panic!("unexpected opcode {op:#x}"),
+            }
+            Ok(vec![])
         }
     }
 
@@ -294,6 +305,7 @@ mod tests {
     fn does_nothing_on_unverified_8bd4_even_when_stale_and_manual() {
         let src = FakeSource::default();
         src.set(Some(HeartbeatPayload {
+            clean_exit: false,
             pid: 42,
             unix_ms: 1_000,
             board_id: "8BD4".into(),
@@ -301,6 +313,7 @@ mod tests {
             mode_changed: true,
             current_mode: Some(ThermalMode::Auto),
             fan_override_active: true,
+            last_manual_rpm: None,
             fan_setting: FanSetting::Manual { rpm: [3500, 3500] },
         }));
         let hw = FakeHw::default();
@@ -317,6 +330,7 @@ mod tests {
         src.set_verified("8BD4", "F.32", vec![Feature::Fan]);
         let p = |temp_c, rpm| CurvePoint { temp_c, rpm };
         src.set(Some(HeartbeatPayload {
+            clean_exit: false,
             pid: 42,
             unix_ms: 10_000,
             board_id: "8BD4".into(),
@@ -324,8 +338,12 @@ mod tests {
             mode_changed: false,
             current_mode: Some(ThermalMode::Auto),
             fan_override_active: true,
+            last_manual_rpm: None,
             fan_setting: FanSetting::Curve {
-                points: [vec![p(40, 2000), p(80, 5000)], vec![p(40, 2000), p(80, 5000)]],
+                points: [
+                    vec![p(40, 2000), p(80, 5000)],
+                    vec![p(40, 2000), p(80, 5000)],
+                ],
             },
         }));
         let hw = FakeHw::default();
@@ -365,6 +383,7 @@ mod tests {
         let src = FakeSource::default();
         src.set_verified("8BD4", "F.32", vec![Feature::Thermal, Feature::Fan]);
         src.set(Some(HeartbeatPayload {
+            clean_exit: false,
             pid: 42,
             unix_ms: 1_000,
             board_id: "8BD4".into(),
@@ -372,6 +391,7 @@ mod tests {
             mode_changed: true,
             current_mode: Some(ThermalMode::Max),
             fan_override_active: true,
+            last_manual_rpm: None,
             fan_setting: FanSetting::Max,
         }));
         let hw = FakeHw::default();
@@ -384,24 +404,65 @@ mod tests {
     }
 
     #[test]
-    fn stale_heartbeat_in_auto_mode_does_not_write() {
-        let src = FakeSource::default();
-        src.set_verified("8BD4", "F.32", vec![Feature::Thermal, Feature::Fan]);
-        src.set(Some(HeartbeatPayload {
-            pid: 42,
-            unix_ms: 1_000,
-            board_id: "8BD4".into(),
-            bios_version: "F.32".into(),
-            mode_changed: false,
-            current_mode: Some(ThermalMode::Auto),
-            fan_override_active: false,
-            fan_setting: FanSetting::Auto,
-        }));
-        let hw = FakeHw::default();
-        let clock = FakeClock::new(30_000, hw.calls.clone());
+    fn intentional_exit_suppresses_dead_or_stale_recovery() {
+        for (clean_exit, shutdown, dead, now, expected) in [
+            (true, false, true, 30000, PollOutcome::IntentionalShutdown),
+            (false, true, true, 30000, PollOutcome::UserShutdown),
+            (false, false, false, 11000, PollOutcome::Fresh),
+            (false, false, false, 11001, PollOutcome::HandbackTriggered),
+            (false, false, true, 1001, PollOutcome::HandbackTriggered),
+        ] {
+            let src = FakeSource {
+                dead,
+                shutdown,
+                ..Default::default()
+            };
+            src.set_verified("8BD4", "F.32", vec![Feature::Fan]);
+            src.set(Some(HeartbeatPayload {
+                clean_exit,
+                pid: 42,
+                unix_ms: 1000,
+                board_id: "8BD4".into(),
+                bios_version: "F.32".into(),
+                mode_changed: false,
+                current_mode: Some(ThermalMode::Auto),
+                fan_override_active: false,
+                last_manual_rpm: None,
+                fan_setting: FanSetting::Auto,
+            }));
+            let hw = FakeHw::default();
+            let clock = FakeClock::new(now, hw.calls.clone());
+            let mut engine =
+                WatchdogEngine::new(src, hw.clone(), clock, "8BD4".into(), "F.32".into());
+            assert_eq!(engine.poll_once(), expected);
+            assert_eq!(
+                hw.calls().is_empty(),
+                expected != PollOutcome::HandbackTriggered
+            );
+        }
+    }
 
-        let mut engine = WatchdogEngine::new(src, hw.clone(), clock, "8BD4".into(), "F.32".into());
-        assert_eq!(engine.poll_once(), PollOutcome::StaleButAuto);
+    #[test]
+    fn user_shutdown_stops_even_without_heartbeat_or_verified_features() {
+        let src = FakeSource {
+            shutdown: true,
+            ..Default::default()
+        };
+        let hw = FakeHw::default();
+        let clock = FakeClock::new(0, hw.calls.clone());
+        let mut engine = WatchdogEngine::new(src, hw.clone(), clock, String::new(), String::new());
+        assert_eq!(engine.poll_once(), PollOutcome::UserShutdown);
         assert!(hw.calls().is_empty());
+    }
+
+    #[test]
+    fn telemetry_failure_retries_and_propagates() {
+        for failures in [0, 1, 3] {
+            let hw = FakeHw::default();
+            *hw.failures.lock().unwrap() = failures;
+            let result = restore_auto_verified(&hw, None, |_| {});
+            assert_eq!(result.is_err(), failures == 3);
+            assert_eq!(hw.calls().len(), 2 * (failures + 1).min(3));
+        }
     }
 }

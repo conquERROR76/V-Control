@@ -26,15 +26,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect,
     GetMessageW, GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW,
-    SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, CREATESTRUCTW, CS_HREDRAW,
-    CS_VREDRAW, GWLP_USERDATA, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_HAND, MINMAXINFO, MSG,
-    SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_PAINT, WM_POWERBROADCAST,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SETICON, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_APPWINDOW,
-    WS_OVERLAPPEDWINDOW,
+    RegisterWindowMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HICON, ICON_BIG,
+    ICON_SMALL, IDC_ARROW, IDC_HAND, MINMAXINFO, MSG, SPI_GETWORKAREA, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_CHAR,
+    WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETCURSOR, WM_SETICON, WM_SIZE,
+    WM_TIMER, WNDCLASSEXW, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::i18n::{self, Lang};
@@ -51,12 +51,12 @@ use crate::state::{
 use crate::theme;
 use crate::tray::{
     TrayManager, TRAY_CMD_FAN_3000, TRAY_CMD_FAN_4000, TRAY_CMD_FAN_5000, TRAY_CMD_FAN_AUTO,
-    TRAY_CMD_FAN_MAX, TRAY_CMD_PROFILE_BASE, TRAY_CMD_PROFILE_MAX, TRAY_CMD_QUIT, TRAY_CMD_TOGGLE,
+    TRAY_CMD_FAN_MAX, TRAY_CMD_OPEN, TRAY_CMD_PROFILE_BASE, TRAY_CMD_PROFILE_MAX, TRAY_CMD_QUIT,
     WM_APP_TRAY_SLOT1, WM_APP_TRAY_SLOT2, WM_APP_TRAY_TEMP,
 };
 use crate::win_util::{
     self, to_wide_null, PowerSource, WINDOW_CLASS_NAME, WINDOW_CLASS_NAME_DEMO,
-    WM_APP_WAKE_INSTANCE,
+    WM_APP_SHUTDOWN_ALL, WM_APP_WAKE_INSTANCE,
 };
 
 const DEFAULT_LOGICAL_W: f32 = 980.0;
@@ -71,6 +71,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
 
 pub struct LaunchConfig {
+    pub shutdown: bool,
     pub demo_mode: bool,
     pub start_minimized: bool,
     pub initial_lang: Option<Lang>,
@@ -90,6 +91,8 @@ enum DragState {
 }
 
 struct AppWindow {
+    taskbar_created: u32,
+    shutting_down: bool,
     recorder: crate::analysis::Recorder,
     tools: crate::power_tools::Tools,
     automation: crate::lab::Automation,
@@ -155,7 +158,10 @@ impl AppWindow {
     }
 
     fn start_update_check(&mut self) {
-        if matches!(self.state.update_state, crate::update::UpdateState::Checking) {
+        if matches!(
+            self.state.update_state,
+            crate::update::UpdateState::Checking
+        ) {
             return;
         }
         self.state.update_state = crate::update::UpdateState::Checking;
@@ -171,7 +177,7 @@ impl AppWindow {
             if let crate::update::UpdateState::Available { ref latest, .. } = next {
                 let s = i18n::strings(self.state.lang());
                 let body = format!("{}: v{latest}", s.update_available);
-                if let Some(tray) = &self.tray {
+                if let Some(tray) = &mut self.tray {
                     tray.show_notification(s.update_notify_title, &body);
                 }
                 self.state.set_toast_raw(ToastKind::Info, body);
@@ -179,6 +185,15 @@ impl AppWindow {
             self.state.update_state = next;
             self.update_rx = None;
             self.invalidate();
+        }
+    }
+
+    fn refresh_jump_list(&self) {
+        if !self.state.demo_mode {
+            let label = i18n::strings(self.state.lang()).tray_quit;
+            if let Err(e) = crate::jump_list::register(label) {
+                eprintln!("Jump List: {e}");
+            }
         }
     }
 
@@ -201,9 +216,8 @@ impl AppWindow {
         }
         self.visible = true;
         self.update_poll_timer();
-        if !self.state.busy {
-            self.ipc.send(IpcCommand::PollStatus);
-        }
+        // A responsive service pipe does not imply a healthy watchdog.
+        self.ensure_service_running();
         self.invalidate();
     }
 
@@ -274,7 +288,7 @@ impl AppWindow {
             };
             self.apply_profile_by_name(&target_name);
         }
-        if is_ac.is_some() {
+        if is_ac.is_some() && (!allow_autoswitch || self.state.is_service_and_telemetry_ready()) {
             self.last_ac_state = is_ac;
         }
     }
@@ -583,6 +597,7 @@ impl AppWindow {
                 if self.state.settings.lang != lang {
                     self.state.settings.lang = lang;
                     self.persist_settings();
+                    self.refresh_jump_list();
                     self.sync_titles_and_tray();
                     self.invalidate();
                 }
@@ -620,12 +635,7 @@ impl AppWindow {
                         if cmd.0 > 0 {
                             let idx = (cmd.0 as usize).saturating_sub(1);
                             if let Some(&lang) = Lang::ALL.get(idx) {
-                                if self.state.settings.lang != lang {
-                                    self.state.settings.lang = lang;
-                                    self.persist_settings();
-                                    self.sync_titles_and_tray();
-                                    self.invalidate();
-                                }
+                                self.dispatch_action(ActionId::Language(lang));
                             }
                         }
                     }
@@ -660,7 +670,7 @@ impl AppWindow {
             ActionId::StartService => {
                 if !self.state.busy {
                     self.state.connection = ConnectionState::Connecting;
-                    self.ipc.send(IpcCommand::EnsureServiceRunning);
+                    self.ensure_service_running();
                     self.invalidate();
                 }
             }
@@ -1058,6 +1068,8 @@ impl AppWindow {
                     ) {
                         Ok(()) => {
                             self.state.start_with_windows = next;
+                            self.state.settings.autostart_opt_out = !next;
+                            self.persist_settings();
                             self.state
                                 .set_toast_key(ToastKind::Success, ToastKey::StartupUpdated);
                         }
@@ -1073,11 +1085,6 @@ impl AppWindow {
                     let _ =
                         win_util::set_start_with_windows(true, self.state.settings.start_minimized);
                 }
-                self.invalidate();
-            }
-            ActionId::SetMinimizeOnClose(min_to_tray) => {
-                self.state.settings.minimize_to_tray_on_close = min_to_tray;
-                self.persist_settings();
                 self.invalidate();
             }
             ActionId::ToggleCheckUpdatesOnStart => {
@@ -1099,6 +1106,21 @@ impl AppWindow {
         }
     }
 
+    fn ensure_service_running(&self) {
+        self.ipc.send(IpcCommand::EnsureServiceRunning);
+    }
+
+    fn restore_autostart(&mut self, saved: Option<bool>) {
+        let registered = win_util::is_autostart_enabled();
+        self.state.start_with_windows = registered;
+        if self.state.settings.should_restore_autostart(saved, registered) {
+            match win_util::set_start_with_windows(true, self.state.settings.start_minimized) {
+                Ok(()) => self.state.start_with_windows = true,
+                Err(e) => self.state.set_toast_raw(ToastKind::Warning, e),
+            }
+        }
+    }
+
     fn handle_ipc_events(&mut self) {
         let events = self.ipc.drain_events();
         if events.is_empty() {
@@ -1107,6 +1129,10 @@ impl AppWindow {
 
         for ev in events {
             match ev {
+                IpcEvent::StartupFinished(result) => match result {
+                    Ok(saved) => self.restore_autostart(saved),
+                    Err(e) => self.state.set_toast_raw(ToastKind::Warning, e),
+                },
                 IpcEvent::StatusUpdated(status) => {
                     self.state.update_status(status);
                 }
@@ -1129,6 +1155,8 @@ impl AppWindow {
                     self.state.busy = false;
                     if let Some(st) = refreshed_status {
                         self.state.update_status(st);
+                    } else {
+                        self.state.connection = ConnectionState::Connecting;
                     }
                     if matches!(tag, ActionTag::ApplyProfile) {
                         let pending = self.pending_profile.take();
@@ -1207,6 +1235,56 @@ impl AppWindow {
         if (next - self.state.scroll_y).abs() > 0.1 {
             self.state.scroll_y = next;
             self.invalidate();
+        }
+    }
+
+    fn quit_all(&mut self) {
+        if self.shutting_down {
+            return;
+        }
+        self.shutting_down = true;
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_POLL_ID);
+            let _ = KillTimer(self.hwnd, 77);
+        }
+        if self.state.hall.active.is_some() {
+            self.state.hall.stop();
+        }
+        // Drain queued commands before ShutdownAll. In particular a queued
+        // status poll must never silently restart the service during handback.
+        self.tools.restore_power();
+        if let Some(keyboard) = self.automation.original.take() {
+            self.ipc.send(IpcCommand::RunAction {
+                tag: ActionTag::SetKeyboard,
+                request: Request::SetKeyboard { keyboard },
+            });
+            self.automation.sent = None;
+            self.automation.sent_at = None;
+        }
+        self.ipc.shutdown();
+        // A quick quit may have overtaken the startup completion window message.
+        for event in self.ipc.drain_events() {
+            if let IpcEvent::StartupFinished(Ok(saved)) = event {
+                self.restore_autostart(saved);
+            }
+        }
+        self.tools.restore_camera();
+        if !self.state.demo_mode && !crate::ipc::shutdown_all(self.hwnd, self.state.lang()) {
+            self.ipc = IpcClient::start(self.hwnd.0 as isize, false);
+            self.state.connection = ConnectionState::Connecting;
+            self.state.busy = false;
+            self.pending_profile = None;
+            self.shutting_down = false;
+            self.update_poll_timer();
+            self.ipc.send(IpcCommand::PollStatus);
+            self.invalidate();
+            return;
+        }
+        if let Some(mut tray) = self.tray.take() {
+            tray.remove_all();
+        }
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
         }
     }
 
@@ -1309,7 +1387,7 @@ fn run_inner(config: LaunchConfig) -> i32 {
     let start_with_windows = if config.demo_mode {
         false
     } else {
-        win_util::is_start_with_windows_enabled()
+        win_util::is_autostart_enabled()
     };
 
     let mut state = AppState::new(config.demo_mode, settings, start_with_windows);
@@ -1348,6 +1426,8 @@ fn run_inner(config: LaunchConfig) -> i32 {
     let title_wide = to_wide_null(title_str);
 
     let mut boxed = Box::new(AppWindow {
+        taskbar_created: unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) },
+        shutting_down: false,
         hwnd: HWND::default(),
         dpi: 96.0,
         client_px_w: init_w as u32,
@@ -1465,6 +1545,7 @@ fn run_inner(config: LaunchConfig) -> i32 {
 
         let logo_icon = app.icon_small.or(app.icon_big).unwrap_or_default();
         app.tray = Some(TrayManager::new(hwnd, logo_icon));
+        app.refresh_jump_list();
         app.sync_titles_and_tray();
 
         if app.state.demo_mode {
@@ -1475,7 +1556,7 @@ fn run_inner(config: LaunchConfig) -> i32 {
                 app.ipc.send(IpcCommand::DemoSetLocked(true));
             }
         }
-        app.ipc.send(IpcCommand::PollStatus);
+        app.ensure_service_running();
 
         if config.start_minimized {
             app.hide_to_tray();
@@ -1552,6 +1633,18 @@ unsafe extern "system" fn wnd_proc(
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     let app = &mut *ptr;
+
+    if msg != 0 && msg == app.taskbar_created {
+        let title = app.window_title();
+        if let Some(tray) = &mut app.tray {
+            tray.taskbar_created(&app.state, title);
+        }
+        return LRESULT(0);
+    }
+    // Shell elevation and native warnings can pump nested messages.
+    if app.shutting_down && !matches!(msg, WM_DESTROY | WM_CLOSE | WM_PAINT) {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
 
     match msg {
         WM_CREATE => LRESULT(0),
@@ -1811,6 +1904,10 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
+        WM_APP_SHUTDOWN_ALL => {
+            app.quit_all();
+            LRESULT(0)
+        }
         WM_APP_WAKE_INSTANCE => {
             app.show_from_tray();
             LRESULT(0)
@@ -1828,7 +1925,7 @@ unsafe extern "system" fn wnd_proc(
                 }
                 WM_RBUTTONUP => {
                     if let Some(tray) = &app.tray {
-                        tray.show_context_menu(&app.state, app.visible);
+                        tray.show_context_menu(&app.state);
                     }
                 }
                 _ => {}
@@ -1848,7 +1945,7 @@ unsafe extern "system" fn wnd_proc(
                 }
                 WM_RBUTTONUP => {
                     if let Some(tray) = &app.tray {
-                        tray.show_context_menu(&app.state, app.visible);
+                        tray.show_context_menu(&app.state);
                     }
                 }
                 _ => {}
@@ -1865,7 +1962,7 @@ unsafe extern "system" fn wnd_proc(
                 }
                 WM_RBUTTONUP => {
                     if let Some(tray) = &app.tray {
-                        tray.show_context_menu(&app.state, app.visible);
+                        tray.show_context_menu(&app.state);
                     }
                 }
                 _ => {}
@@ -1875,10 +1972,8 @@ unsafe extern "system" fn wnd_proc(
         WM_COMMAND => {
             let cmd = (wparam.0 & 0xFFFF) as u16;
             match cmd {
-                TRAY_CMD_TOGGLE => app.toggle_visibility(),
-                TRAY_CMD_QUIT => {
-                    let _ = DestroyWindow(hwnd);
-                }
+                TRAY_CMD_OPEN => app.show_from_tray(),
+                TRAY_CMD_QUIT => app.quit_all(),
                 TRAY_CMD_FAN_AUTO => {
                     app.state.fan_mode_tab = FanModeTab::Auto;
                     app.send_fans(FanSetting::Auto);
@@ -1932,10 +2027,14 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_CLOSE => {
-            if app.state.settings.minimize_to_tray_on_close {
-                app.hide_to_tray();
-            } else {
-                let _ = DestroyWindow(hwnd);
+            app.hide_to_tray();
+            if !app.state.settings.first_close_notice_shown {
+                app.state.settings.first_close_notice_shown = true;
+                app.persist_settings();
+                let notice = i18n::strings(app.state.lang()).first_close_notice;
+                if let Some(tray) = &mut app.tray {
+                    tray.show_notification("V-Control", notice);
+                }
             }
             LRESULT(0)
         }

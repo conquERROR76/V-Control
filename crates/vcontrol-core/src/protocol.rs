@@ -6,6 +6,46 @@ use serde::{Deserialize, Serialize};
 pub const PIPE_NAME: &str = r"\\.\pipe\vcontrol-ipc";
 /// Touched by the service once per second; the watchdog reads it.
 pub const HEARTBEAT_FILE: &str = r"V-Control\heartbeat"; // relative to %ProgramData%
+/// File name relative to the directory containing HEARTBEAT_FILE.
+pub const LIFECYCLE_FILE: &str = "lifecycle.json";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LifecycleState {
+    pub user_shutdown: bool,
+    pub saved_autostart: Option<bool>,
+    pub updated_unix_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Heartbeat {
+    #[serde(default)]
+    pub clean_exit: bool,
+    pub pid: u32,
+    pub unix_ms: u64,
+    pub board_id: String,
+    pub bios_version: String,
+    pub mode_changed: bool,
+    pub current_mode: Option<ThermalMode>,
+    /// True whenever Max, Manual, Curve, or temperature override is actively controlling fans.
+    #[serde(default)]
+    pub fan_override_active: bool,
+    #[serde(default)]
+    pub fan_setting: FanSetting,
+    /// Last 0x2E target, including the current point on a curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_manual_rpm: Option<[u32; crate::control::FAN_COUNT]>,
+}
+
+impl Heartbeat {
+    pub fn manual_target(&self) -> Option<[u32; crate::control::FAN_COUNT]> {
+        self.last_manual_rpm.or(match self.fan_setting {
+            FanSetting::Manual { rpm } => Some(rpm),
+            _ => None,
+        })
+    }
+}
+
 pub const SNAPSHOT_FILE: &str = r"V-Control\services.snapshot.json"; // relative to %ProgramData%
 pub const VERIFIED_FILE: &str = r"V-Control\verified.json"; // relative to %ProgramData%
 pub const LAST_PROFILE_FILE: &str = r"V-Control\last-profile.json"; // relative to %ProgramData%
@@ -34,6 +74,19 @@ pub enum Request {
     /// Takes effect after a reboot.
     SetMuxMode { mode: MuxMode },
     ApplyProfile { profile: Profile },
+}
+
+/// Protocol extensions share the existing wire format without adding variants
+/// to Request (the demo UI matches that enum exhaustively).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "cmd", content = "args")]
+pub enum Command {
+    ShutdownAll {
+        #[serde(default)]
+        saved_autostart: Option<bool>,
+    },
+    #[serde(untagged)]
+    Request(Request),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +154,37 @@ pub struct ServiceStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lifecycle_wire_compatibility() {
+        let req = serde_json::from_str::<Command>(r#"{"cmd":"ShutdownAll","args":{}}"#).unwrap();
+        assert_eq!(
+            req,
+            Command::ShutdownAll {
+                saved_autostart: None
+            }
+        );
+        let shutdown = Command::ShutdownAll {
+            saved_autostart: Some(false),
+        };
+        assert_eq!(
+            serde_json::to_string(&shutdown).unwrap(),
+            r#"{"cmd":"ShutdownAll","args":{"saved_autostart":false}}"#
+        );
+        let request = Request::SetThermalMode {
+            mode: ThermalMode::Performance,
+        };
+        let wire = serde_json::to_string(&request).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Command>(&wire).unwrap(),
+            Command::Request(request)
+        );
+        let hb: Heartbeat = serde_json::from_str(
+            r#"{"pid":42,"unix_ms":1,"board_id":"","bios_version":"","mode_changed":false}"#,
+        )
+        .unwrap();
+        assert!(!hb.clean_exit);
+    }
 
     #[test]
     fn request_wire_format() {

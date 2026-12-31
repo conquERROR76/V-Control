@@ -21,6 +21,7 @@ use vcontrol_core::control::{
     FAN_COUNT, GpuPower, Keyboard, MAX_MANUAL_RPM, MIN_MANUAL_RPM, MuxMode,
 };
 use vcontrol_core::protocol::ThermalMode;
+use vcontrol_core::wmi_lock::WmiLock;
 use windows::core::{BSTR, IUnknown, Interface, VARIANT};
 use windows::Win32::Foundation::RPC_E_TOO_LATE;
 use windows::Win32::System::Com::{
@@ -298,6 +299,7 @@ pub fn parse_mux_mode_byte(byte: u8) -> Option<MuxMode> {
 }
 
 enum WorkerCmd {
+    LockUntilShutdown(mpsc::Sender<Result<(), String>>),
     ReadIdentity(mpsc::Sender<Result<SystemIdentity, String>>),
     ReadProcessWorkingSet {
         pid: u32,
@@ -321,6 +323,15 @@ pub struct WmiWorker {
 }
 
 impl WmiWorker {
+    /// Hold the lock on the COM thread for the entire offline handback,
+    /// including verification reads, retries and any timed-out WMI work.
+    pub fn lock_until_shutdown(&self) -> Result<(), String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx.send(WorkerCmd::LockUntilShutdown(tx))
+            .map_err(|_| "WMI worker closed".to_string())?;
+        rx.recv_timeout(WMI_CALL_TIMEOUT).map_err(|_| "WMI lock timed out".to_string())?
+    }
+
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::channel::<WorkerCmd>();
         thread::Builder::new()
@@ -416,6 +427,19 @@ impl WmiWorker {
     }
 }
 
+impl vcontrol_core::handback::HandbackBackend for WmiWorker {
+    fn handback_call(&self, opcode: u32, payload: [u8; 4]) -> Result<Vec<u8>, String> {
+        let reply = self.bios_call(opcode, payload.to_vec())?;
+        if reply.return_code != 0 {
+            return Err(format!(
+                "0x{opcode:02X} returned code {}",
+                reply.return_code
+            ));
+        }
+        Ok(reply.data)
+    }
+}
+
 impl ThermalHardware for WmiWorker {
     fn read_fan_rpm(&self) -> Result<Vec<u32>, String> {
         let reply = self.bios_call(OPCODE_GET_FAN_LEVEL, vec![0; 4])?;
@@ -492,23 +516,6 @@ impl ThermalHardware for WmiWorker {
         if reply.return_code != 0 {
             return Err(format!(
                 "0x1A (set_thermal_policy={policy_byte:#04x}) returned code {}",
-                reply.return_code
-            ));
-        }
-        Ok(())
-    }
-
-    fn restore_bios_auto_control(&self) -> Result<(), String> {
-        let v = self.thermal_policy_version();
-        let payload = if v == 0 {
-            vec![0x01, 0x00, 0x00, 0x00]
-        } else {
-            vec![0xFF, 0x30, 0x01, 0x00]
-        };
-        let reply = self.bios_call(OPCODE_SET_BIOS_CONTROL, payload)?;
-        if reply.return_code != 0 {
-            return Err(format!(
-                "0x1A (restore_bios_auto_control) returned code {}",
                 reply.return_code
             ));
         }
@@ -668,8 +675,12 @@ fn worker_loop(rx: mpsc::Receiver<WorkerCmd>) {
     let cimv2 = connect_wmi(r"root\cimv2").ok();
     let root_wmi = connect_wmi(r"root\wmi").ok();
 
+    let mut exclusive = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
+            WorkerCmd::LockUntilShutdown(reply) => {
+                let _ = reply.send(WmiLock::acquire().map(|guard| exclusive = Some(guard)));
+            }
             WorkerCmd::ReadIdentity(reply) => {
                 let res = match cimv2.as_ref() {
                     Some(svc) => query_identity(svc),
@@ -694,20 +705,14 @@ fn worker_loop(rx: mpsc::Receiver<WorkerCmd>) {
                 payload,
                 reply,
             } => {
-                let res = if command == HP_CMD_GROUP_THERMAL && opcode == OPCODE_SET_FAN_LEVEL {
-                    match validate_0x2e_payload(&payload) {
-                        Ok(()) => match root_wmi.as_ref() {
-                            Some(svc) => exec_hpq_bios_int128(svc, command, opcode, &payload),
-                            None => Err("failed to connect to root\\wmi".into()),
-                        },
-                        Err(e) => Err(e),
+                let res = (|| {
+                    if command == HP_CMD_GROUP_THERMAL && opcode == OPCODE_SET_FAN_LEVEL {
+                        validate_0x2e_payload(&payload)?;
                     }
-                } else {
-                    match root_wmi.as_ref() {
-                        Some(svc) => exec_hpq_bios_int128(svc, command, opcode, &payload),
-                        None => Err("failed to connect to root\\wmi".into()),
-                    }
-                };
+                    let svc = root_wmi.as_ref().ok_or("failed to connect to root\\wmi")?;
+                    let _lock = exclusive.is_none().then(WmiLock::acquire).transpose()?;
+                    exec_hpq_bios_int128(svc, command, opcode, &payload)
+                })();
                 let _ = reply.send(res);
             }
             WorkerCmd::ProbeReadOnly(reply) => {
@@ -1107,7 +1112,11 @@ fn exec_hpq_bios_int128(
         out_obj
             .Get(windows::core::w!("rwReturnCode"), 0, &mut rc_var, None, None)
             .map_err(|e| format!("Get(rwReturnCode) failed: {e}"))?;
-        let return_code = VariantToUInt32(&rc_var).unwrap_or(u32::MAX);
+        if rc_var.is_empty() {
+            return Err("empty rwReturnCode".into());
+        }
+        let return_code =
+            VariantToUInt32(&rc_var).map_err(|e| format!("invalid rwReturnCode: {e}"))?;
 
         let mut bytes_var = VARIANT::default();
         let mut data = Vec::new();

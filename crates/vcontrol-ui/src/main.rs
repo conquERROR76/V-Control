@@ -7,6 +7,7 @@ mod hall;
 mod i18n;
 mod icon;
 mod ipc;
+mod jump_list;
 mod lab;
 mod layout;
 mod omen_key;
@@ -26,6 +27,7 @@ use state::{FanModeTab, Page};
 use win_util::SingleInstanceGuard;
 
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> LaunchConfig {
+    let mut shutdown = false;
     let mut demo_mode = false;
     let mut start_minimized = false;
     let mut initial_lang = None;
@@ -40,6 +42,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> LaunchConfig {
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--demo" => demo_mode = true,
+            "--shutdown" => shutdown = true,
             "--minimized" | "--tray" => start_minimized = true,
             "--demo-override" => demo_override = true,
             "--demo-locked" => demo_locked = true,
@@ -91,6 +94,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> LaunchConfig {
     }
 
     LaunchConfig {
+        shutdown,
         demo_mode,
         start_minimized,
         initial_lang,
@@ -106,10 +110,39 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> LaunchConfig {
 fn main() {
     let config = parse_args(std::env::args());
 
-    // Enforce single instance (wakes existing window if already running).
-    let Some(_guard) = SingleInstanceGuard::acquire(config.demo_mode) else {
-        return;
+    if !config.demo_mode {
+        if config.start_minimized
+            && !config.shutdown
+            && !win_util::lifecycle().is_ok_and(|s| !s.user_shutdown)
+        {
+            return;
+        }
+        jump_list::set_process_id();
+    }
+    let message = if config.shutdown {
+        Some(win_util::WM_APP_SHUTDOWN_ALL)
+    } else if config.start_minimized {
+        None
+    } else {
+        Some(win_util::WM_APP_WAKE_INSTANCE)
     };
+    let _guard = match SingleInstanceGuard::acquire(config.demo_mode, message) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => return,
+        Err(e) => {
+            win_util::warning(Default::default(), &e);
+            std::process::exit(1);
+        }
+    };
+    if config.shutdown {
+        if !config.demo_mode {
+            let lang = settings::UiSettings::load().lang;
+            if !ipc::shutdown_all(Default::default(), lang) {
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     let code = app::run(config);
     if code != 0 {
@@ -120,6 +153,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_is_explicit() {
+        assert!(!parse_args(["vcontrol-ui".into()]).shutdown);
+        let cfg = parse_args(["vcontrol-ui".into(), "--shutdown".into()]);
+        assert!(cfg.shutdown);
+        assert!(!cfg.demo_mode && !cfg.start_minimized);
+    }
 
     #[test]
     fn cli_flag_parsing() {

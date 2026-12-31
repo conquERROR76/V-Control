@@ -64,7 +64,7 @@ pub const ADMIN_DIR_SDDL: &str = "D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)";
 ///   stopping, deleting, or reconfiguring remains strictly Administrator/SYSTEM-only.
 /// - Service Logon (`SU`): standard query access
 pub const SERVICE_DACL_SDDL: &str =
-    "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+    "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
 
 /// RAII wrapper around a security descriptor allocated by Windows (`LocalFree`).
 pub struct OwnedSecurityDescriptor {

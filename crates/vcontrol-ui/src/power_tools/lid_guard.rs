@@ -241,7 +241,22 @@ impl LidGuard {
             return;
         }
 
-        let _ = backend.write_ac_lid_action(&sess.scheme_guid, sess.orig_ac_action);
+        let restored = backend
+            .write_ac_lid_action(&sess.scheme_guid, sess.orig_ac_action)
+            .and_then(|_| backend.read_active_ac_lid_action())
+            .and_then(|(scheme, action)| {
+                if scheme.eq_ignore_ascii_case(&sess.scheme_guid) && action == sess.orig_ac_action {
+                    Ok(())
+                } else {
+                    Err("lid action readback mismatch".into())
+                }
+            });
+        if let Err(err) = restored {
+            // Preserve the journal and independent crash guardian for recovery.
+            eprintln!("V-Control lid restore failed: {err}");
+            self.session = Some(sess);
+            return;
+        }
         backend.disarm_crash_guardian(sess.nonce);
         let disarmed = LidRollbackJournal {
             armed: false,
@@ -789,6 +804,25 @@ mod tests {
         assert!(!guard.is_enabled());
         assert!(backend.writes.borrow().is_empty());
         assert!(backend.journal.borrow().as_ref().is_some_and(|j| !j.armed));
+    }
+
+    #[test]
+    fn failed_lid_readback_preserves_guardian_and_journal_until_verified() {
+        let mut state = AppState::new(false, UiSettings::default(), false);
+        state.power_source = PowerSource::Ac;
+        let mut backend = MockLidBackend::new(1);
+        let mut guard = LidGuard::default();
+        guard.toggle_with(&state, Instant::now(), &backend);
+        let original = std::mem::take(&mut backend.scheme);
+        guard.restore_and_disarm_with(&backend);
+        assert!(guard.is_enabled());
+        assert!(backend.guardian_armed.get());
+        assert!(backend.load_journal().unwrap().armed);
+        backend.scheme = original;
+        guard.restore_and_disarm_with(&backend);
+        assert!(!guard.is_enabled());
+        assert!(!backend.guardian_armed.get());
+        assert!(!backend.load_journal().unwrap().armed);
     }
 
     #[test]

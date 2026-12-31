@@ -32,10 +32,8 @@ pub struct Tools {
 
 impl Drop for Tools {
     fn drop(&mut self) {
-        self.overlay.stop();
-        self.auto.restore_all();
-        self.lid.restore_and_disarm();
-        self.webcam.restore_silent();
+        self.restore_power();
+        self.restore_camera();
     }
 }
 
@@ -82,12 +80,20 @@ impl Tools {
         }
     }
 
+    pub fn restore_power(&mut self) {
+        self.overlay.stop();
+        self.lid.restore_and_disarm();
+        self.auto.restore_all();
+    }
+
+    pub fn restore_camera(&mut self) {
+        self.webcam.restore_silent();
+    }
+
     /// Restores temporary OS overrides immediately (called on Windows session shutdown).
     pub fn restore_on_shutdown(&mut self) {
-        self.overlay.stop();
-        self.auto.restore_all();
-        self.lid.restore_and_disarm();
-        self.webcam.restore_silent();
+        self.restore_power();
+        self.restore_camera();
     }
 
     /// Returns whether toggleable feature `id` is currently enabled.

@@ -23,9 +23,7 @@ use windows::Win32::System::Services::{
     SERVICE_START_TYPE, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED,
     StartServiceW,
 };
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
-};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::heartbeat::{program_data_file, write_atomic_json};
 use crate::security::{pwstr_to_string, to_wide_null, verify_hp_service_binary};
@@ -384,12 +382,7 @@ impl Win32ServiceBackend {
         }
         // SAFETY: Read-only query of process memory info.
         let direct = unsafe {
-            let proc_handle = OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
-                false,
-                pid,
-            )
-            .or_else(|_| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid));
+            let proc_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
             match proc_handle {
                 Ok(h) => {
                     let mut counters = PROCESS_MEMORY_COUNTERS::default();
@@ -589,46 +582,50 @@ impl ServiceBackend for Win32ServiceBackend {
     }
 
     fn set_start_type(&self, name: &str, start_type: StartType) -> Result<(), String> {
-        let scm = Self::open_scm()?;
-        let Some(svc) = Self::open_service(scm.0, name, SERVICE_CHANGE_CONFIG)? else {
-            return Err(format!("service '{name}' does not exist"));
-        };
-        let (win_start, delayed) = match start_type {
-            StartType::Auto => (SERVICE_AUTO_START, Some(false)),
-            StartType::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
-            StartType::Manual => (SERVICE_DEMAND_START, None),
-            StartType::Disabled => (SERVICE_DISABLED, None),
-        };
-
-        unsafe {
-            ChangeServiceConfigW(
-                svc.0,
-                windows::Win32::System::Services::ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
-                SERVICE_START_TYPE(win_start.0),
-                windows::Win32::System::Services::SERVICE_ERROR(SERVICE_NO_CHANGE),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                None,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                PCWSTR::null(),
-            )
-            .map_err(|e| format!("ChangeServiceConfigW({name}) failed: {e}"))?;
-
-            if let Some(is_delayed) = delayed {
-                let info = SERVICE_DELAYED_AUTO_START_INFO {
-                    fDelayedAutostart: is_delayed.into(),
-                };
-                let _ = ChangeServiceConfig2W(
-                    svc.0,
-                    SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-                    Some(std::ptr::addr_of!(info).cast()),
-                );
-            }
-        }
-        Ok(())
+        configure_start_type(name, start_type)
     }
+}
+
+pub fn configure_start_type(name: &str, start_type: StartType) -> Result<(), String> {
+    let scm = Win32ServiceBackend::open_scm()?;
+    let Some(svc) = Win32ServiceBackend::open_service(scm.0, name, SERVICE_CHANGE_CONFIG)? else {
+        return Err(format!("service '{name}' does not exist"));
+    };
+    let (win_start, delayed) = match start_type {
+        StartType::Auto => (SERVICE_AUTO_START, Some(false)),
+        StartType::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
+        StartType::Manual => (SERVICE_DEMAND_START, None),
+        StartType::Disabled => (SERVICE_DISABLED, None),
+    };
+
+    unsafe {
+        ChangeServiceConfigW(
+            svc.0,
+            windows::Win32::System::Services::ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+            SERVICE_START_TYPE(win_start.0),
+            windows::Win32::System::Services::SERVICE_ERROR(SERVICE_NO_CHANGE),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            None,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            PCWSTR::null(),
+        )
+        .map_err(|e| format!("ChangeServiceConfigW({name}) failed: {e}"))?;
+
+        if let Some(is_delayed) = delayed {
+            let info = SERVICE_DELAYED_AUTO_START_INFO {
+                fDelayedAutostart: is_delayed.into(),
+            };
+            let _ = ChangeServiceConfig2W(
+                svc.0,
+                SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                Some(std::ptr::addr_of!(info).cast()),
+            );
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -244,7 +244,7 @@ impl AppWindow {
                 }
             }
         }
-        if self.state.busy || self.state.hall.active.is_some() || !self.state.service_available() {
+        if self.state.busy || self.state.hall.active.is_some() || !self.state.is_service_and_telemetry_ready() {
             return;
         }
         let cfg = &self.state.settings.lab;

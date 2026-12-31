@@ -12,11 +12,11 @@ use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::BOOL;
 use windows::Win32::System::Console::{
-    CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler,
+    SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
 };
 use windows_service::define_windows_service;
 use windows_service::service::{
@@ -25,7 +25,9 @@ use windows_service::service::{
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::service_dispatcher;
 
-use crate::monitor::{FileHeartbeatSource, SystemClock, WatchdogEngine};
+use crate::monitor::{
+    FileHeartbeatSource, HeartbeatSource, PollOutcome, SystemClock, WatchdogEngine,
+};
 use crate::wmi::WatchdogWmi;
 
 const WATCHDOG_SERVICE_NAME: &str = "VControlWatchdog";
@@ -34,7 +36,10 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 static CONSOLE_SHUTDOWN: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
 unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
-    if matches!(ctrl_type, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
+    if matches!(
+        ctrl_type,
+        CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT
+    ) {
         if let Some(flag) = CONSOLE_SHUTDOWN.get() {
             flag.store(true, Ordering::Release);
             return BOOL(1);
@@ -45,27 +50,26 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
 
 define_windows_service!(ffi_watchdog_main, watchdog_service_main);
 
-fn watchdog_service_main(_args: Vec<OsString>) {
-    if let Err(err) = run_scm_watchdog() {
+fn watchdog_service_main(args: Vec<OsString>) {
+    if let Err(err) = run_scm_watchdog(args.iter().any(|arg| arg == "--ensure-running")) {
         eprintln!("VControlWatchdog fatal error: {err}");
     }
 }
 
-fn run_scm_watchdog() -> Result<(), String> {
+fn run_scm_watchdog(resuming: bool) -> Result<(), String> {
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_cb = shutdown.clone();
 
-    let status_handle = service_control_handler::register(WATCHDOG_SERVICE_NAME, move |ev| {
-        match ev {
+    let status_handle =
+        service_control_handler::register(WATCHDOG_SERVICE_NAME, move |ev| match ev {
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
             ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
                 shutdown_cb.store(true, Ordering::Release);
                 ServiceControlHandlerResult::NoError
             }
             _ => ServiceControlHandlerResult::NotImplemented,
-        }
-    })
-    .map_err(|e| format!("service_control_handler::register failed: {e}"))?;
+        })
+        .map_err(|e| format!("service_control_handler::register failed: {e}"))?;
 
     status_handle
         .set_service_status(ServiceStatus {
@@ -81,7 +85,21 @@ fn run_scm_watchdog() -> Result<(), String> {
         })
         .map_err(|e| format!("set_service_status(Running) failed: {e}"))?;
 
-    run_watchdog_loop(shutdown);
+    if resuming {
+        // ensure-running can commit only after SCM observes both hosts running.
+        // A failed or interrupted start must not leave the watchdog alive.
+        let source = FileHeartbeatSource::default_path();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while source.user_shutdown()
+            && Instant::now() < deadline
+            && !shutdown.load(Ordering::Acquire)
+        {
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    if !shutdown.load(Ordering::Acquire) && !FileHeartbeatSource::default_path().user_shutdown() {
+        run_watchdog_loop(shutdown);
+    }
 
     let _ = status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
@@ -107,7 +125,9 @@ fn run_watchdog_loop(shutdown: Arc<AtomicBool>) {
     );
 
     while !shutdown.load(Ordering::Acquire) {
-        let _outcome = engine.poll_once();
+        if engine.poll_once() == PollOutcome::UserShutdown {
+            break;
+        }
         let mut remaining = POLL_INTERVAL;
         while remaining > Duration::ZERO && !shutdown.load(Ordering::Acquire) {
             let step = remaining.min(Duration::from_millis(200));

@@ -92,7 +92,8 @@ pub struct Strings {
     pub window_title: &'static str,
     pub window_title_demo: &'static str,
     pub tray_show: &'static str,
-    pub tray_hide: &'static str,
+    pub first_close_notice: &'static str,
+    pub shutdown_failed: &'static str,
     pub tray_quit: &'static str,
     pub tray_profiles: &'static str,
     pub tray_fan_presets: &'static str,
@@ -274,7 +275,6 @@ pub struct Strings {
     pub setting_startup_hint: &'static str,
     pub setting_close_behavior: &'static str,
     pub setting_close_tray: &'static str,
-    pub setting_close_exit: &'static str,
     pub setting_start_minimized: &'static str,
     pub section_settings_tray: &'static str,
     pub setting_tray_mode: &'static str,
@@ -350,9 +350,10 @@ pub struct Strings {
 const TR: Strings = Strings {
     window_title: "V-Control — Donanım & UnbloatHP",
     window_title_demo: "V-Control — Donanım & UnbloatHP [DEMO]",
-    tray_show: "Pencereyi Göster",
-    tray_hide: "Tepsiye Gizle",
-    tray_quit: "Çıkış",
+    tray_show: "V-Control'ü aç",
+    tray_quit: "V-Control'ü kapat",
+    first_close_notice: "V-Control arka planda çalışıyor. Tamamen kapatmak için simgeye sağ tıkla > V-Control'ü kapat.",
+    shutdown_failed: "Fan denetiminin BIOS'a güvenle devredildiği doğrulanamadı. V-Control çalışmaya devam ediyor.",
     tray_profiles: "Profiller",
     tray_fan_presets: "Fan Ön Ayarları",
 
@@ -523,7 +524,6 @@ const TR: Strings = Strings {
     setting_startup_hint: "HKCU\\...\\Run üzerinden yönetici yetkisi gerektirmeden başlar.",
     setting_close_behavior: "Kapatma (X) Davranışı",
     setting_close_tray: "Tepsiye Küçült",
-    setting_close_exit: "Uygulamadan Çık",
     setting_start_minimized: "Başlangıçta Tepsiye Küçült",
     section_settings_tray: "Sistem Tepsisi (Tray) Düzeni",
     setting_tray_mode: "Tepsi Simge Düzeni",
@@ -595,9 +595,10 @@ const TR: Strings = Strings {
 const EN: Strings = Strings {
     window_title: "V-Control — Hardware & UnbloatHP",
     window_title_demo: "V-Control — Hardware & UnbloatHP [DEMO]",
-    tray_show: "Show Window",
-    tray_hide: "Hide to Tray",
-    tray_quit: "Quit",
+    tray_show: "Open V-Control",
+    tray_quit: "Quit V-Control",
+    first_close_notice: "V-Control is running in the background. Right-click the tray icon > Quit V-Control to shut it down completely.",
+    shutdown_failed: "The safe return of fan control to the BIOS could not be verified. V-Control is still running.",
     tray_profiles: "Profiles",
     tray_fan_presets: "Fan Presets",
 
@@ -768,7 +769,6 @@ const EN: Strings = Strings {
     setting_startup_hint: "Uses HKCU\\...\\Run — requires no administrator elevation.",
     setting_close_behavior: "Close Button (X) Behaviour",
     setting_close_tray: "Minimize to Tray",
-    setting_close_exit: "Quit Application",
     setting_start_minimized: "Start Minimized to Tray",
     section_settings_tray: "System Tray Layout",
     setting_tray_mode: "Tray Icon Layout",
@@ -1038,7 +1038,14 @@ mod tests {
         assert!(tr.btn_rollback_all.contains('ü'));
         assert!(tr.btn_disable.contains('ş'));
         assert!(tr.report_device.contains('ı'));
-        assert!(tr.tray_quit.contains('Ç'));
+        assert_eq!(tr.tray_quit, "V-Control'ü kapat");
+        assert_eq!(strings(Lang::En).tray_quit, "Quit V-Control");
+        for lang in Lang::ALL {
+            let s = strings(lang);
+            assert!(s.first_close_notice.contains(s.tray_quit));
+            assert!(s.first_close_notice.encode_utf16().count() < 256);
+            assert!(s.shutdown_failed.contains("BIOS"));
+        }
         assert!(tr
             .feature_locked_hint
             .contains("vcontrol-service.exe verify"));

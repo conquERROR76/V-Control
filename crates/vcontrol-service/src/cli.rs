@@ -312,7 +312,7 @@ impl Drop for OwnedHandle {
     }
 }
 
-pub fn send_pipe_request(request: &Request) -> Result<Response, String> {
+pub fn send_pipe_request(request: &impl serde::Serialize) -> Result<Response, String> {
     let mut payload =
         serde_json::to_vec(request).map_err(|e| format!("failed to serialize request: {e}"))?;
     payload.push(b'\n');

@@ -105,6 +105,7 @@ impl WebcamMirror {
             MirrorState::VirtualCamera { vcam } => unsafe {
                 let _ = vcam.Stop();
                 let _ = vcam.Remove();
+                drop(vcam);
                 let _ = windows::Win32::Media::MediaFoundation::MFShutdown();
             },
         }
@@ -323,7 +324,7 @@ fn start_virtual_camera(
     let clsid = to_wide_null(VCAM_CLSID_STR);
     unsafe {
         MFStartup(MF_VERSION, 0).map_err(|e| format!("MFStartup: {e}"))?;
-        let vcam = MFCreateVirtualCamera(
+        let result = MFCreateVirtualCamera(
             MFVirtualCameraType_SoftwareCameraSource,
             MFVirtualCameraLifetime_Session,
             MFVirtualCameraAccess_CurrentUser,
@@ -331,10 +332,18 @@ fn start_virtual_camera(
             PCWSTR(clsid.as_ptr()),
             None,
         )
-        .map_err(|e| format!("MFCreateVirtualCamera (Windows 11 required): {e}"))?;
-        vcam.Start(None)
-            .map_err(|e| format!("IMFVirtualCamera::Start: {e}"))?;
-        Ok(vcam)
+        .map_err(|e| format!("MFCreateVirtualCamera (Windows 11 required): {e}"))
+        .and_then(|vcam| {
+            if let Err(e) = vcam.Start(None) {
+                let _ = vcam.Remove();
+                return Err(format!("IMFVirtualCamera::Start: {e}"));
+            }
+            Ok(vcam)
+        });
+        if result.is_err() {
+            let _ = windows::Win32::Media::MediaFoundation::MFShutdown();
+        }
+        result
     }
 }
 

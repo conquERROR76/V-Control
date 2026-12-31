@@ -1248,8 +1248,12 @@ fn draw_header(
 
     let (conn_label, dot_color, pill_bg) = match &state.connection {
         ConnectionState::Demo => (s.status_demo, theme::ACCENT, theme::ACCENT_BG),
-        ConnectionState::Connected => (s.status_connected, theme::SUCCESS, theme::SUCCESS_BG),
-        ConnectionState::Connecting => (s.status_connecting, theme::TEXT_MUTED, theme::SURFACE),
+        ConnectionState::Connected if state.is_service_and_telemetry_ready() => {
+            (s.status_connected, theme::SUCCESS, theme::SUCCESS_BG)
+        }
+        ConnectionState::Connected | ConnectionState::Connecting => {
+            (s.status_connecting, theme::TEXT_MUTED, theme::SURFACE)
+        }
         ConnectionState::ServiceNotRunning(_) => {
             (s.status_offline, theme::WARNING, theme::WARNING_BG)
         }
@@ -2928,12 +2932,17 @@ fn draw_settings_page(
     c.draw_text(
         s.setting_close_behavior,
         fonts.small_bold,
-        Rect::new(gc.x + 16.0, p.close_tray_btn.rect.y, lbl_w, 28.0),
+        Rect::new(gc.x + 16.0, p.close_behavior_y, lbl_w, 28.0),
         theme::TEXT,
         TXT_LEFT_CENTER,
     );
-    draw_button(c, fonts, &p.close_tray_btn, hovered);
-    draw_button(c, fonts, &p.close_exit_btn, hovered);
+    c.draw_text(
+        s.setting_close_tray,
+        fonts.small_bold,
+        Rect::new(p.start_min_btn.rect.x, p.close_behavior_y, 310.0, 28.0),
+        theme::TEXT_MUTED,
+        TXT_LEFT_CENTER,
+    );
 
     c.draw_text(
         s.setting_omen_key,

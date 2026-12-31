@@ -132,6 +132,7 @@ pub struct OverlayController {
     fps_shared: Option<Arc<Mutex<FpsReading>>>,
     win_thread: Option<JoinHandle<()>>,
     fps_thread: Option<JoinHandle<()>>,
+    presentmon: Arc<Mutex<Option<Child>>>,
     #[cfg(windows)]
     hwnd_slot: Option<Arc<Mutex<isize>>>,
 }
@@ -195,9 +196,10 @@ impl OverlayController {
             find_presentmon_exe().and_then(|exe| {
                 let stop_c = stop.clone();
                 let fps_c = fps_shared.clone();
+                let child_slot = self.presentmon.clone();
                 std::thread::Builder::new()
                     .name("vcontrol-presentmon".into())
-                    .spawn(move || presentmon_worker(exe, stop_c, fps_c))
+                    .spawn(move || presentmon_worker(exe, stop_c, fps_c, child_slot))
                     .ok()
             })
         } else {
@@ -255,6 +257,8 @@ impl OverlayController {
                 }
             }
         }
+        // Closing our own child unblocks a pending stdout read before join.
+        stop_presentmon(&self.presentmon);
         if let Some(t) = self.win_thread.take() {
             let _ = t.join();
         }
@@ -425,7 +429,12 @@ pub fn fps_from_frametimes(samples_ms: &VecDeque<(Instant, f32)>) -> Option<f32>
     }
 }
 
-fn presentmon_worker(exe: PathBuf, stop: Arc<AtomicBool>, fps_out: Arc<Mutex<FpsReading>>) {
+fn presentmon_worker(
+    exe: PathBuf,
+    stop: Arc<AtomicBool>,
+    fps_out: Arc<Mutex<FpsReading>>,
+    child_slot: Arc<Mutex<Option<Child>>>,
+) {
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
 
@@ -446,18 +455,9 @@ fn presentmon_worker(exe: PathBuf, stop: Arc<AtomicBool>, fps_out: Arc<Mutex<Fps
         return;
     };
 
-    // Killer watcher thread ensures child is terminated promptly when `stop` becomes true,
-    // even if `read_line` is blocking.
-    let stop_k = stop.clone();
-    let child_pid = child.id();
-    let _ = std::thread::Builder::new()
-        .name("vcontrol-presentmon-kill".into())
-        .spawn(move || {
-            while !stop_k.load(Ordering::Acquire) {
-                std::thread::sleep(Duration::from_millis(150));
-            }
-            terminate_pid(child_pid);
-        });
+    // Publish the original process handle before checking stop. If stop()
+    // ran during spawn, this worker skips the read loop and reaps the child.
+    *child_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
     let mut reader = BufReader::new(stdout);
     let mut line = String::new();
@@ -506,28 +506,20 @@ fn presentmon_worker(exe: PathBuf, stop: Arc<AtomicBool>, fps_out: Arc<Mutex<Fps
         }
     }
 
-    kill_child(&mut child);
+    stop_presentmon(&child_slot);
+}
+
+fn stop_presentmon(slot: &Mutex<Option<Child>>) {
+    let child = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut child) = child {
+        kill_child(&mut child);
+    }
 }
 
 fn kill_child(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
-
-#[cfg(windows)]
-fn terminate_pid(pid: u32) {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    unsafe {
-        if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-            let _ = TerminateProcess(h, 0);
-            let _ = CloseHandle(h);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn terminate_pid(_pid: u32) {}
 
 #[cfg(windows)]
 fn foreground_pid() -> Option<u32> {

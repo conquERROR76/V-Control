@@ -14,7 +14,7 @@ mod vcam {
     use std::sync::Mutex;
 
     use windows::core::{
-        implement, w, Interface, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR,
+        implement, w, ComObject, Interface, Weak, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR,
     };
     use windows::Win32::Foundation::{
         BOOL, CLASS_E_CLASSNOTAVAILABLE, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER,
@@ -220,6 +220,7 @@ mod vcam {
     #[implement(IMFActivate)]
     struct MirrorActivate {
         attrs: IMFAttributes,
+        source: Mutex<Option<IMFMediaSourceEx>>,
     }
 
     impl MirrorActivate {
@@ -228,6 +229,7 @@ mod vcam {
             unsafe { MFCreateAttributes(&mut attrs, 4)? };
             Ok(Self {
                 attrs: attrs.unwrap(),
+                source: Mutex::new(None),
             })
         }
     }
@@ -369,15 +371,27 @@ mod vcam {
                 return Err(E_POINTER.into());
             }
             unsafe { *ppv = std::ptr::null_mut() };
+            let mut cached = self.source.lock().unwrap();
+            if let Some(src) = cached.as_ref() {
+                return unsafe { src.query(riid, ppv).ok() };
+            }
             let src: IMFMediaSourceEx = MirrorMediaSource::new()?.into();
-            unsafe { src.query(riid, ppv).ok() }
+            unsafe { src.query(riid, ppv).ok()? };
+            *cached = Some(src);
+            Ok(())
         }
 
         fn ShutdownObject(&self) -> windows::core::Result<()> {
+            let source = self.source.lock().unwrap().take();
+            if let Some(source) = source {
+                unsafe { source.Shutdown()? };
+            }
             Ok(())
         }
 
         fn DetachObject(&self) -> windows::core::Result<()> {
+            let source = self.source.lock().unwrap().take();
+            drop(source);
             Ok(())
         }
     }
@@ -391,8 +405,10 @@ mod vcam {
         Rgb32,
     }
 
+    #[derive(Clone)]
     struct ActiveReader {
         reader: IMFSourceReader,
+        source: IMFMediaSource,
         width: usize,
         height: usize,
         stride: usize,
@@ -405,7 +421,6 @@ mod vcam {
         target_fps: u32,
     ) -> windows::core::Result<ActiveReader> {
         unsafe {
-            let _ = MFStartup(MF_VERSION, 0);
             let mut enum_attrs = None;
             MFCreateAttributes(&mut enum_attrs, 1)?;
             let enum_attrs = enum_attrs.unwrap();
@@ -417,11 +432,11 @@ mod vcam {
             let mut devices: *mut Option<IMFActivate> = std::ptr::null_mut();
             let mut count = 0u32;
             MFEnumDeviceSources(&enum_attrs, &mut devices, &mut count)?;
-            if count == 0 || devices.is_null() {
+            if devices.is_null() {
                 return Err(windows::Win32::Foundation::E_FAIL.into());
             }
 
-            let slice = std::slice::from_raw_parts(devices, count as usize);
+            let slice = std::slice::from_raw_parts_mut(devices, count as usize);
             let mut chosen_source: Option<IMFMediaSource> = None;
 
             for dev in slice.iter().flatten() {
@@ -452,6 +467,9 @@ mod vcam {
                     break;
                 }
             }
+            // The array owns one COM reference per slot, including skipped
+            // devices and entries after the selected source.
+            std::ptr::drop_in_place(slice);
             CoTaskMemFree(Some(devices as *const c_void));
 
             let source = chosen_source.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
@@ -494,6 +512,7 @@ mod vcam {
 
             Ok(ActiveReader {
                 reader,
+                source,
                 width,
                 height,
                 stride: default_stride,
@@ -508,8 +527,20 @@ mod vcam {
         shutdown: bool,
         pd: IMFPresentationDescriptor,
         source_attrs: IMFAttributes,
-        stream: Option<IMFMediaStream>,
+        stream: Option<ComObject<MirrorMediaStream>>,
         stream_state: std::sync::Arc<Mutex<StreamInner>>,
+    }
+
+    impl SourceInner {
+        fn stream_for(&mut self, source: IMFMediaSource) -> windows::core::Result<IMFMediaStream> {
+            if let Some(stream) = &self.stream {
+                return Ok(stream.to_interface());
+            }
+            let stream = ComObject::new(MirrorMediaStream::new(source, self.stream_state.clone())?);
+            let interface = stream.to_interface();
+            self.stream = Some(stream);
+            Ok(interface)
+        }
     }
 
     struct StreamInner {
@@ -537,16 +568,27 @@ mod vcam {
         }
     }
 
+    // One successful startup per source, including all reader reopenings.
+    // Drop runs on constructor errors as well as final COM release.
+    struct MfRuntime;
+    impl Drop for MfRuntime {
+        fn drop(&mut self) {
+            unsafe { let _ = MFShutdown(); }
+        }
+    }
+
     #[implement(IMFMediaSourceEx, IMFGetService, IKsControl)]
     struct MirrorMediaSource {
         events: IMFMediaEventQueue,
         inner: Mutex<SourceInner>,
+        _runtime: MfRuntime, // drop after the event queue and source state
     }
 
     impl MirrorMediaSource {
         fn new() -> windows::core::Result<Self> {
             unsafe {
-                let _ = MFStartup(MF_VERSION, 0);
+                MFStartup(MF_VERSION, 0)?;
+                let runtime = MfRuntime;
                 let events = MFCreateEventQueue()?;
 
                 let w = 1280u32;
@@ -586,6 +628,7 @@ mod vcam {
 
                 Ok(Self {
                     events,
+                    _runtime: runtime,
                     inner: Mutex::new(SourceInner {
                         shutdown: false,
                         pd,
@@ -657,15 +700,7 @@ mod vcam {
                 return Err(MF_E_SHUTDOWN.into());
             }
 
-            let source_iface: IMFMediaSource = unsafe { self.cast()? };
-            let stream_iface = if let Some(s) = &guard.stream {
-                s.clone()
-            } else {
-                let s: IMFMediaStream =
-                    MirrorMediaStream::new(source_iface, guard.stream_state.clone())?.into();
-                guard.stream = Some(s.clone());
-                s
-            };
+            let stream_iface = guard.stream_for(unsafe { self.cast()? })?;
 
             // Open the physical camera ONLY now (on-demand!)
             {
@@ -702,24 +737,30 @@ mod vcam {
             if guard.shutdown {
                 return Err(MF_E_SHUTDOWN.into());
             }
-            // Release physical camera immediately -> 0% CPU and LED turns off!
-            {
+            let reader = {
                 let mut st = guard.stream_state.lock().unwrap();
                 st.started = false;
-                st.reader = None;
-            }
-            unsafe {
+                st.reader.take()
+            };
+            let result = unsafe {
                 if let Some(s) = &guard.stream {
-                    let _ = s.QueueEvent(ME_STREAM_STOPPED, &GUID::zeroed(), S_OK, std::ptr::null());
+                    let _ = s.events.QueueEventParamVar(
+                        ME_STREAM_STOPPED, &GUID::zeroed(), S_OK, std::ptr::null(),
+                    );
                 }
                 self.events.QueueEventParamVar(
                     ME_SOURCE_STOPPED,
                     &GUID::zeroed(),
                     S_OK,
                     std::ptr::null(),
-                )?;
+                )
+            };
+            drop(guard);
+            // Interrupt a synchronous read without holding either state lock.
+            if let Some(reader) = reader {
+                unsafe { let _ = reader.source.Shutdown(); }
             }
-            Ok(())
+            result
         }
 
         fn Pause(&self) -> windows::core::Result<()> {
@@ -728,17 +769,26 @@ mod vcam {
 
         fn Shutdown(&self) -> windows::core::Result<()> {
             let mut guard = self.inner.lock().unwrap();
+            if guard.shutdown {
+                return Ok(());
+            }
             guard.shutdown = true;
-            {
+            let reader = {
                 let mut st = guard.stream_state.lock().unwrap();
                 st.shutdown = true;
                 st.started = false;
-                st.reader = None;
-            }
-            guard.stream = None;
+                st.reader.take()
+            };
+            let stream = guard.stream.take();
+            drop(guard);
             unsafe {
+                if let Some(stream) = stream {
+                    let _ = stream.events.Shutdown();
+                }
                 let _ = self.events.Shutdown();
-                let _ = MFShutdown();
+                if let Some(reader) = reader {
+                    let _ = reader.source.Shutdown();
+                }
             }
             Ok(())
         }
@@ -826,9 +876,10 @@ mod vcam {
 
     #[implement(IMFMediaStream, IKsControl)]
     struct MirrorMediaStream {
-        source: IMFMediaSource,
+        source: Weak<IMFMediaSource>,
         events: IMFMediaEventQueue,
         state: std::sync::Arc<Mutex<StreamInner>>,
+        read_lock: Mutex<()>,
     }
 
     impl MirrorMediaStream {
@@ -838,9 +889,10 @@ mod vcam {
         ) -> windows::core::Result<Self> {
             let events = unsafe { MFCreateEventQueue()? };
             Ok(Self {
-                source,
+                source: source.downgrade()?,
                 events,
                 state,
+                read_lock: Mutex::new(()),
             })
         }
     }
@@ -881,7 +933,10 @@ mod vcam {
 
     impl IMFMediaStream_Impl for MirrorMediaStream_Impl {
         fn GetMediaSource(&self) -> windows::core::Result<IMFMediaSource> {
-            Ok(self.source.clone())
+            if self.state.lock().unwrap().shutdown {
+                return Err(MF_E_SHUTDOWN.into());
+            }
+            self.source.upgrade().ok_or_else(|| MF_E_SHUTDOWN.into())
         }
 
         fn GetStreamDescriptor(&self) -> windows::core::Result<IMFStreamDescriptor> {
@@ -896,12 +951,16 @@ mod vcam {
             &self,
             ptoken: Option<&windows::core::IUnknown>,
         ) -> windows::core::Result<()> {
-            let st = self.state.lock().unwrap();
-            if st.shutdown {
-                return Err(MF_E_SHUTDOWN.into());
-            }
-            let Some(active) = &st.reader else {
-                return Err(windows::Win32::Foundation::E_FAIL.into());
+            // Keep MF alive until the locally retained reader and sample are gone.
+            let _source = self.GetMediaSource()?;
+            // Serialize reads only. Stop and Shutdown must never wait on this lock.
+            let _read = self.read_lock.lock().unwrap();
+            let active = {
+                let st = self.state.lock().unwrap();
+                if st.shutdown {
+                    return Err(MF_E_SHUTDOWN.into());
+                }
+                st.reader.clone().ok_or(windows::Win32::Foundation::E_FAIL)?
             };
 
             unsafe {
@@ -986,6 +1045,16 @@ mod vcam {
                     if let Some(tok) = ptoken {
                         let _ = sample.SetUnknown(&MFSampleExtension_Token, tok);
                     }
+                    // Stop may have closed or replaced the camera during ReadSample.
+                    let st = self.state.lock().unwrap();
+                    if st.shutdown {
+                        return Err(MF_E_SHUTDOWN.into());
+                    }
+                    if !st.started
+                        || st.reader.as_ref().map(|r| r.reader.as_raw()) != Some(active.reader.as_raw())
+                    {
+                        return Ok(());
+                    }
                     self.events.QueueEventParamUnk(
                         ME_MEDIA_SAMPLE,
                         &GUID::zeroed(),
@@ -993,6 +1062,65 @@ mod vcam {
                         &sample,
                     )?;
                 }
+            }
+            Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::Media::MediaFoundation::MF_EVENT_FLAG_NO_WAIT;
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+
+        struct Apartment;
+        impl Drop for Apartment {
+            fn drop(&mut self) {
+                unsafe { CoUninitialize() }
+            }
+        }
+
+        #[test]
+        fn shutdown_object_releases_source_even_with_a_live_stream() -> windows::core::Result<()> {
+            unsafe {
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+                let _apartment = Apartment;
+                let activation: IMFActivate = MirrorActivate::new()?.into();
+                let source: IMFMediaSource = activation.ActivateObject()?;
+                assert_eq!(activation.ActivateObject::<IMFMediaSource>()?, source);
+                let weak = source.downgrade()?;
+                // Exercise the real COM stream without opening a physical camera.
+                let stream = source.cast_object::<MirrorMediaSource>()?
+                    .inner.lock().unwrap().stream_for(source.clone())?;
+                assert_eq!(stream.GetMediaSource()?, source);
+                let object = stream.cast_object::<MirrorMediaStream>()?;
+                let read = object.read_lock.lock().unwrap();
+                source.Stop()?;
+                activation.ShutdownObject()?;
+                drop(read);
+                assert_eq!(stream.GetMediaSource().unwrap_err().code(), MF_E_SHUTDOWN);
+                assert_eq!(stream.RequestSample(None).unwrap_err().code(), MF_E_SHUTDOWN);
+                assert_eq!(stream.GetEvent(MF_EVENT_FLAG_NO_WAIT).unwrap_err().code(), MF_E_SHUTDOWN);
+                drop(source);
+                assert!(weak.upgrade().is_none());
+                activation.ShutdownObject()?;
+            }
+            Ok(())
+        }
+
+        #[test]
+        fn detached_source_is_owned_by_the_caller() -> windows::core::Result<()> {
+            unsafe {
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+                let _apartment = Apartment;
+                let activation: IMFActivate = MirrorActivate::new()?.into();
+                let source: IMFMediaSource = activation.ActivateObject()?;
+                activation.DetachObject()?;
+                let next: IMFMediaSource = activation.ActivateObject()?;
+                assert_ne!(source, next);
+                activation.ShutdownObject()?;
+                source.CreatePresentationDescriptor()?;
+                source.Shutdown()?;
             }
             Ok(())
         }

@@ -23,22 +23,19 @@ use windows::Win32::System::Wmi::{
     WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
 };
 
-use crate::monitor::WatchdogHardware;
+use vcontrol_core::handback::HandbackBackend;
+use vcontrol_core::wmi_lock::WmiLock;
 
 const WMI_TIMEOUT: Duration = Duration::from_secs(3);
 const HP_CMD_GROUP_THERMAL: i32 = 0x20008;
-const OPCODE_SET_MAX_FAN: u32 = 0x27;
-const OPCODE_GET_SYSTEM_DESIGN_DATA: u32 = 0x28;
-const OPCODE_SET_BIOS_CONTROL: u32 = 0x1A;
 const OPCODE_FORBIDDEN_SET_FAN_LEVEL: u32 = 0x2E;
 
 enum Cmd {
     ReadBoardBios(mpsc::Sender<Result<(String, String), String>>),
-    ReadThermalPolicyV0(mpsc::Sender<bool>),
-    BiosWrite {
+    BiosCall {
         opcode: u32,
         payload: Vec<u8>,
-        reply: mpsc::Sender<Result<(), String>>,
+        reply: mpsc::Sender<Result<Vec<u8>, String>>,
     },
     Shutdown,
 }
@@ -67,15 +64,23 @@ impl WatchdogWmi {
             .map_err(|_| "watchdog WMI board/BIOS query timed out".to_string())?
     }
 
-    fn bios_write(&self, opcode: u32, payload: Vec<u8>) -> Result<(), String> {
-        if opcode == OPCODE_FORBIDDEN_SET_FAN_LEVEL {
-            return Err("opcode 0x2E is forbidden".into());
+    pub fn shutdown(&self) {
+        let _ = self.tx.send(Cmd::Shutdown);
+    }
+}
+
+impl HandbackBackend for WatchdogWmi {
+    fn handback_call(&self, opcode: u32, payload: [u8; 4]) -> Result<Vec<u8>, String> {
+        match (opcode, payload) {
+            (0x1a, [1, 0, 0, 0] | [0xff, 0x30, 1, 0])
+            | (0x26 | 0x27 | 0x28 | 0x2d, [0, 0, 0, 0]) => {}
+            _ => return Err(format!("forbidden watchdog command 0x{opcode:02X}")),
         }
         let (tx, rx) = mpsc::channel();
         self.tx
-            .send(Cmd::BiosWrite {
+            .send(Cmd::BiosCall {
                 opcode,
-                payload,
+                payload: payload.to_vec(),
                 reply: tx,
             })
             .map_err(|_| "watchdog WMI worker closed".to_string())?;
@@ -83,35 +88,6 @@ impl WatchdogWmi {
             .map_err(|_| format!("watchdog WMI call 0x{opcode:02X} timed out"))?
     }
 
-    pub fn shutdown(&self) {
-        let _ = self.tx.send(Cmd::Shutdown);
-    }
-
-    fn is_thermal_policy_v0(&self) -> bool {
-        let (tx, rx) = mpsc::channel();
-        if self.tx.send(Cmd::ReadThermalPolicyV0(tx)).is_err() {
-            return false;
-        }
-        rx.recv_timeout(WMI_TIMEOUT).unwrap_or(false)
-    }
-}
-
-impl WatchdogHardware for WatchdogWmi {
-    fn set_max_fan_off(&self) -> Result<(), String> {
-        self.bios_write(OPCODE_SET_MAX_FAN, vec![0x00, 0x00, 0x00, 0x00])
-    }
-
-    fn restore_bios_auto(&self) -> Result<(), String> {
-        // Check 0x28 thermal policy version (defaulting to V1 = 0x30 if unreadable);
-        // never sends 0x2E.
-        let v0 = self.is_thermal_policy_v0();
-        let payload = if v0 {
-            vec![0x01, 0x00, 0x00, 0x00]
-        } else {
-            vec![0xFF, 0x30, 0x01, 0x00]
-        };
-        self.bios_write(OPCODE_SET_BIOS_CONTROL, payload)
-    }
 }
 
 fn worker_loop(rx: mpsc::Receiver<Cmd>) {
@@ -149,14 +125,7 @@ fn worker_loop(rx: mpsc::Receiver<Cmd>) {
                 };
                 let _ = reply.send(res);
             }
-            Cmd::ReadThermalPolicyV0(reply) => {
-                let v0 = root_wmi
-                    .as_ref()
-                    .and_then(|svc| exec_hpq_bios_call(svc, OPCODE_GET_SYSTEM_DESIGN_DATA, &[0; 4]).ok())
-                    .is_some_and(|data| data.len() >= 4 && data[3] == 0);
-                let _ = reply.send(v0);
-            }
-            Cmd::BiosWrite {
+            Cmd::BiosCall {
                 opcode,
                 payload,
                 reply,
@@ -165,7 +134,8 @@ fn worker_loop(rx: mpsc::Receiver<Cmd>) {
                     Err("opcode 0x2E is forbidden".into())
                 } else {
                     match root_wmi.as_ref() {
-                        Some(svc) => exec_hpq_bios_call(svc, opcode, &payload).map(|_| ()),
+                        Some(svc) => WmiLock::acquire()
+                            .and_then(|_lock| exec_hpq_bios_call(svc, opcode, &payload)),
                         None => Err("failed to connect to root\\wmi".into()),
                     }
                 };
@@ -358,44 +328,59 @@ fn exec_hpq_bios_call(svc: &IWbemServices, opcode: u32, payload: &[u8]) -> Resul
         )
         .map_err(|e| format!("ExecMethod(0x{opcode:02X}) failed: {e}"))?;
 
-        let mut data = Vec::new();
-        if let Some(out) = out_params {
-            let mut out_var = VARIANT::default();
-            if out
-                .Get(windows::core::w!("OutData"), 0, &mut out_var, None, None)
-                .is_ok()
-            {
-                if let Ok(out_unk) = IUnknown::try_from(&out_var) {
-                    if let Ok(out_obj) = out_unk.cast::<IWbemClassObject>() {
-                        let mut rc = VARIANT::default();
-                        if out_obj
-                            .Get(windows::core::w!("rwReturnCode"), 0, &mut rc, None, None)
-                            .is_ok()
-                        {
-                            let code = VariantToUInt32(&rc).unwrap_or(0);
-                            if code != 0 {
-                                return Err(format!("WMI 0x{opcode:02X} returned code {code}"));
-                            }
-                        }
-                        let mut bytes_var = VARIANT::default();
-                        if out_obj
-                            .Get(windows::core::w!("Data"), 0, &mut bytes_var, None, None)
-                            .is_ok()
-                        {
-                            let count = VariantGetElementCount(&bytes_var);
-                            if count > 0 && count <= 4096 {
-                                let mut buf = vec![0u8; count as usize];
-                                if VariantToBuffer(&bytes_var, buf.as_mut_ptr().cast(), count)
-                                    .is_ok()
-                                {
-                                    data = buf;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        let out = out_params.ok_or("missing WMI output")?;
+        let mut out_var = VARIANT::default();
+        out.Get(windows::core::w!("OutData"), 0, &mut out_var, None, None)
+            .map_err(|e| format!("Get(OutData): {e}"))?;
+        let obj: IWbemClassObject = IUnknown::try_from(&out_var)
+            .and_then(|unk| unk.cast())
+            .map_err(|e| format!("invalid OutData: {e}"))?;
+        let mut rc = VARIANT::default();
+        obj.Get(windows::core::w!("rwReturnCode"), 0, &mut rc, None, None)
+            .map_err(|e| format!("Get(rwReturnCode): {e}"))?;
+        check_return_code(opcode, &rc)?;
+        if matches!(opcode, 0x27 | 0x1a) {
+            return Ok(vec![]);
         }
+        let mut bytes = VARIANT::default();
+        obj.Get(windows::core::w!("Data"), 0, &mut bytes, None, None)
+            .map_err(|e| format!("Get(Data): {e}"))?;
+        let count = VariantGetElementCount(&bytes);
+        if !(1..=4096).contains(&count) {
+            return Err(format!("invalid WMI data length {count}"));
+        }
+        let mut data = vec![0; count as usize];
+        VariantToBuffer(&bytes, data.as_mut_ptr().cast(), count)
+            .map_err(|e| format!("invalid WMI data: {e}"))?;
         Ok(data)
+    }
+}
+
+fn check_return_code(opcode: u32, rc: &VARIANT) -> Result<(), String> {
+    // Reject empty, null, string or boolean values before COM can coerce
+    // them into a numeric zero. WMI integers arrive as signed/unsigned variants.
+    use windows::Win32::System::Variant::{VARENUM, VT_I2, VT_I4, VT_UI1, VT_UI2, VT_UI4};
+    let kind = VARENUM(unsafe { rc.as_raw().Anonymous.Anonymous.vt });
+    if !matches!(kind, VT_I2 | VT_I4 | VT_UI1 | VT_UI2 | VT_UI4) {
+        return Err("missing rwReturnCode".into());
+    }
+    let code = unsafe { VariantToUInt32(rc) }.map_err(|e| format!("invalid rwReturnCode: {e}"))?;
+    if code != 0 {
+        return Err(format!("WMI 0x{opcode:02X} returned code {code}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_success_is_accepted() {
+        assert!(check_return_code(0x1a, &VARIANT::default()).is_err());
+        assert!(check_return_code(0x1a, &VARIANT::from("bad")).is_err());
+        assert!(check_return_code(0x1a, &VARIANT::from(false)).is_err());
+        assert!(check_return_code(0x1a, &VARIANT::from(1u32)).is_err());
+        assert!(check_return_code(0x1a, &VARIANT::from(0u32)).is_ok());
     }
 }

@@ -80,7 +80,7 @@ pub struct MuxWriteResult {
 }
 
 /// Hardware interface implemented by `WmiWorker` (and fakes in unit tests).
-pub trait ThermalHardware: Send + Sync {
+pub trait ThermalHardware: vcontrol_core::handback::HandbackBackend {
     fn read_fan_rpm(&self) -> Result<Vec<u32>, String>;
     fn read_fan_table(&self) -> Result<FanTableBounds, String>;
     fn read_cpu_temp_c(&self) -> Result<Option<u32>, String>;
@@ -89,8 +89,6 @@ pub trait ThermalHardware: Send + Sync {
     fn set_max_fan(&self, enabled: bool) -> Result<(), String>;
     /// Opcode `0x1A`: set thermal policy (`Auto` / `Performance`).
     fn set_thermal_policy(&self, mode: ThermalMode) -> Result<(), String>;
-    /// Opcode `0x1A`: hands fan control back to BIOS (`fanControlByBios = 1`).
-    fn restore_bios_auto_control(&self) -> Result<(), String>;
     /// Opcode `0x2E`: set per-fan target RPM (validated non-zero inside `MIN_MANUAL_RPM..=MAX_MANUAL_RPM`).
     fn set_fan_rpm(&self, rpm: [u32; FAN_COUNT]) -> Result<(), String>;
     /// Opcode `0x21`: read GPU power level + thermal ceiling.
@@ -145,6 +143,13 @@ pub fn hotter_temp(cpu_temp_c: Option<u32>, gpu_temp_c: Option<u32>) -> Option<u
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reapply {
+    WaitingForSensors,
+    Skipped,
+    Applied,
+}
+
 pub struct ThermalController<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore> {
     hw: H,
     sleeper: S,
@@ -155,6 +160,7 @@ pub struct ThermalController<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P
     fan_bounds: Option<FanTableBounds>,
     current_mode: Option<ThermalMode>,
     fan_setting: FanSetting,
+    handback_pending: bool,
     last_written_rpm: Option<[u32; FAN_COUNT]>,
     last_rpm_write_at: Option<Instant>,
     gpu_power_level: Option<GpuPower>,
@@ -192,6 +198,7 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
             fan_bounds: None,
             current_mode: None,
             fan_setting: FanSetting::Auto,
+            handback_pending: false,
             last_written_rpm: None,
             last_rpm_write_at: None,
             gpu_power_level: None,
@@ -238,10 +245,21 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
     }
 
     pub fn needs_auto_handback(&self) -> bool {
-        self.mode_changed
+        self.handback_pending
+            || self.mode_changed
             || !matches!(self.fan_setting, FanSetting::Auto)
             || self.max_fan_active
             || self.thermal_override
+    }
+
+    /// Used during crash recovery and offline CLI readback comparison. This does not
+    /// authorize any hardware access or enable manual control.
+    pub fn recover_last_target(&mut self, rpm: Option<[u32; FAN_COUNT]>) {
+        self.last_written_rpm = rpm;
+    }
+
+    pub fn last_manual_rpm(&self) -> Option<[u32; FAN_COUNT]> {
+        self.last_written_rpm
     }
 
     pub fn current_mode(&self) -> Option<ThermalMode> {
@@ -495,6 +513,7 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
             return Err((ErrorCode::Os, e));
         }
 
+        self.last_written_rpm = Some(rpm);
         // Immediate post-write RPM read-back sanity check for sudden 0-RPM stall.
         self.sleeper.sleep(RPM_VERIFY_DELAY);
         match self.hw.read_fan_rpm() {
@@ -503,7 +522,7 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
                 return Err((
                     ErrorCode::Os,
                     format!(
-                        "fan stall detected immediately after 0x2E write (read back {rpms:?}); handed back to BIOS Auto"
+                        "fan stall detected immediately after 0x2E write (read back {rpms:?}); requested BIOS Auto"
                     ),
                 ));
             }
@@ -511,14 +530,13 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
                 self.best_effort_fail_safe();
                 return Err((
                     ErrorCode::Os,
-                    format!("RPM read-back verification failed after 0x2E write ({e}); handed back to BIOS Auto"),
+                    format!("RPM read-back verification failed after 0x2E write ({e}); requested BIOS Auto"),
                 ));
             }
             _ => {}
         }
 
         let now = Instant::now();
-        self.last_written_rpm = Some(rpm);
         self.last_rpm_write_at = Some(now);
         self.last_keep_alive = Some(now);
         Ok(())
@@ -645,23 +663,32 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
     /// Reapplies the last persisted profile on service boot or resume from sleep,
     /// ONLY if it matches the exact `(board_id, bios_version)` and all required
     /// features are currently verified. Fails safe to BIOS Auto on any error.
-    pub fn reapply_persisted_profile(&mut self, gpu_temp_c: Option<u32>) -> bool {
+    pub fn reapply_persisted_profile(&mut self, gpu_temp_c: Option<u32>) -> Reapply {
         let Some(saved) = self.profile_store.load() else {
-            return false;
+            return Reapply::Skipped;
         };
         if !saved.board_id.eq_ignore_ascii_case(&self.board_id)
             || saved.bios_version != self.bios_version
+            || saved.profile.fans.validate().is_err()
         {
-            return false;
+            return Reapply::Skipped;
         }
-        if saved.profile.fans.validate().is_err() {
-            return false;
+        let gpu_temp_c = gpu_temp_c.filter(|t| (1..=120).contains(t));
+        if gpu_temp_c.is_none() && !matches!(self.read_cpu_temp_c(), Some(1..=120)) {
+            return Reapply::WaitingForSensors;
+        }
+        if !self
+            .hw
+            .read_fan_rpm()
+            .is_ok_and(|rpm| rpm.len() == FAN_COUNT)
+        {
+            return Reapply::WaitingForSensors;
         }
         match self.apply_profile(saved.profile, gpu_temp_c) {
-            Ok(()) => true,
+            Ok(()) => Reapply::Applied,
             Err(_) => {
                 self.best_effort_fail_safe();
-                false
+                Reapply::Skipped
             }
         }
     }
@@ -672,35 +699,19 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
         self.safe_handback_to_auto()
     }
 
-    /// Safe 3-step `Max/Manual/Curve -> Auto` handback. NEVER sends `0x2E {0, 0}`:
-    /// 1. Disable Max Fan (`0x27 {0}`).
-    /// 2. Wait for safe airflow settling (`HANDBACK_SETTLE_DELAY`).
-    /// 3. Restore BIOS automatic fan control (`0x1A`).
     pub fn safe_handback_to_auto(&mut self) -> Result<(), (ErrorCode, String)> {
         self.require_any_thermal_or_fan()?;
-        self.safe_handback_steps()
+        self.restore_auto_verified()
+            .map_err(|e| (ErrorCode::VerificationFailed, e))
     }
 
-    fn safe_handback_steps(&mut self) -> Result<(), (ErrorCode, String)> {
-        // Step 1: Turn off Max Fan override (0x27 {0})
-        self.hw.set_max_fan(false).map_err(|e| {
-            (
-                ErrorCode::Os,
-                format!("handback step 1 (disable max fan) failed: {e}"),
-            )
+    fn restore_auto_verified(&mut self) -> Result<(), String> {
+        self.handback_pending = true;
+        vcontrol_core::handback::restore_auto_verified(&self.hw, self.last_written_rpm, |d| {
+            self.sleeper.sleep(d)
         })?;
-
-        // Step 2: Safe airflow settling pause (never send 0x2E {0,0})
-        self.sleeper.sleep(HANDBACK_SETTLE_DELAY);
-
-        // Step 3: Return control to BIOS Auto (0x1A)
-        self.hw.restore_bios_auto_control().map_err(|e| {
-            (
-                ErrorCode::Os,
-                format!("handback step 3 (restore BIOS auto) failed: {e}"),
-            )
-        })?;
-
+        self.handback_pending = false;
+        // No keep-alive, curve target or manual RPM may survive the handback.
         self.current_mode = Some(ThermalMode::Auto);
         self.fan_setting = FanSetting::Auto;
         self.mode_changed = false;
@@ -712,6 +723,9 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
         self.last_curve_eval = None;
         self.lost_sensor_ticks = 0;
         self.stall_ticks = 0;
+        if self.needs_auto_handback() || self.last_written_rpm.is_some() {
+            return Err("manual override still active after BIOS handback".into());
+        }
         Ok(())
     }
 
@@ -719,27 +733,32 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
     /// Never writes if neither `Thermal` nor `Fan` is verified.
     fn best_effort_fail_safe(&mut self) {
         if self.feature_allowed(Feature::Thermal) || self.feature_allowed(Feature::Fan) {
-            let _ = self.safe_handback_steps();
+            if let Err(err) = self.restore_auto_verified() {
+                eprintln!("thermal failsafe: {err}");
+            }
         }
+    }
+
+    /// Never publish clean exit or change SCM before a verified handback.
+    /// Also cover unrecorded overrides left by a previous service instance.
+    pub fn prepare_shutdown(
+        &mut self,
+        commit: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), (ErrorCode, String)> {
+        if self.needs_auto_handback() || self.require_any_thermal_or_fan().is_ok() {
+            self.safe_handback_to_auto()?;
+        }
+        commit().map_err(|err| (ErrorCode::Os, err))
     }
 
     /// Called on sleep (`Suspend`) or shutdown (`Stop` / `Shutdown` / `Preshutdown`):
     /// hands back BIOS Auto whenever any thermal/fan override is active.
     pub fn on_suspend_or_shutdown(&mut self) -> Result<bool, (ErrorCode, String)> {
-        if !self.needs_auto_handback() || self.require_any_thermal_or_fan().is_err() {
+        if !self.needs_auto_handback() {
             return Ok(false);
         }
         self.safe_handback_to_auto()?;
         Ok(true)
-    }
-
-    /// Called on resume from sleep: first ensures BIOS Auto is synced if anything
-    /// remained active, then safely reapplies the last persisted profile (if verified).
-    pub fn on_resume(&mut self, gpu_temp_c: Option<u32>) -> bool {
-        if self.needs_auto_handback() && self.require_any_thermal_or_fan().is_ok() {
-            let _ = self.safe_handback_to_auto();
-        }
-        self.reapply_persisted_profile(gpu_temp_c)
     }
 
     /// Periodic 1-second ThermalGuard tick:
@@ -750,6 +769,12 @@ impl<H: ThermalHardware, S: Sleeper, V: VerifiedStore, P: ProfileStore>
     /// - EC keep-alive every `KEEP_ALIVE_INTERVAL` (45s) for Manual, Curve, Max, Performance
     pub fn tick_background(&mut self, gpu_temp_c: Option<u32>) {
         if !self.needs_auto_handback() || self.require_any_thermal_or_fan().is_err() {
+            return;
+        }
+
+        // Do not refresh a manual target after a failed handback.
+        if self.handback_pending {
+            self.best_effort_fail_safe();
             return;
         }
 
@@ -961,6 +986,9 @@ mod tests {
         cpu_temp: Arc<Mutex<Option<u32>>>,
         fail_set_fan: Arc<Mutex<bool>>,
         fail_set_max: Arc<Mutex<bool>>,
+        failed_readbacks: Arc<Mutex<usize>>,
+        fail_disable: bool,
+        stuck_manual: bool,
         gpu_power: Arc<Mutex<Option<(GpuPower, u8)>>>,
         keyboard: Arc<Mutex<Option<Keyboard>>>,
         mux: Arc<Mutex<Option<MuxMode>>>,
@@ -979,6 +1007,9 @@ mod tests {
                 cpu_temp: Arc::new(Mutex::new(Some(55))),
                 fail_set_fan: Arc::new(Mutex::new(false)),
                 fail_set_max: Arc::new(Mutex::new(false)),
+                failed_readbacks: Arc::default(),
+                fail_disable: false,
+                stuck_manual: false,
                 gpu_power: Arc::new(Mutex::new(Some((GpuPower::Base, 87)))),
                 keyboard: Arc::new(Mutex::new(None)),
                 mux: Arc::new(Mutex::new(Some(MuxMode::Hybrid))),
@@ -989,6 +1020,48 @@ mod tests {
     impl FakeHardware {
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl vcontrol_core::handback::HandbackBackend for FakeHardware {
+        fn handback_call(&self, op: u32, data: [u8; 4]) -> Result<Vec<u8>, String> {
+            match op {
+                0x27 => {
+                    assert_eq!(data, [0; 4]);
+                    self.set_max_fan(false)?;
+                    if self.fail_disable {
+                        return Err("disable failed".into());
+                    }
+                }
+                0x28 => return Ok(vec![0x30, 0, 0, 1]),
+                0x1a => {
+                    assert_eq!(data, [0xff, 0x30, 1, 0]);
+                    if !self.stuck_manual {
+                        *self.rpms.lock().unwrap() = vec![2800, 3000];
+                    }
+                    self.calls
+                        .lock()
+                        .unwrap()
+                        .push("0x1A:restore_bios_auto(1)".into());
+                }
+                0x26 => {
+                    let mut failures = self.failed_readbacks.lock().unwrap();
+                    if *failures > 0 {
+                        *failures -= 1;
+                        return Ok(vec![1]);
+                    }
+                    return Ok(vec![0]);
+                }
+                0x2d => {
+                    return Ok(self
+                        .read_fan_rpm()?
+                        .iter()
+                        .map(|v| (v / 100) as u8)
+                        .collect())
+                }
+                _ => panic!("unexpected opcode {op:#x}"),
+            }
+            Ok(vec![])
         }
     }
 
@@ -1025,14 +1098,6 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("0x1A:set_thermal_policy({mode:?})"));
-            Ok(())
-        }
-
-        fn restore_bios_auto_control(&self) -> Result<(), String> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push("0x1A:restore_bios_auto(1)".into());
             Ok(())
         }
 
@@ -1168,6 +1233,73 @@ mod tests {
         );
         assert!(!ctrl.on_suspend_or_shutdown().unwrap());
         assert!(hw.calls().is_empty());
+    }
+
+    #[test]
+    fn read_only_shutdown_does_not_touch_hardware() {
+        let hw = FakeHardware::default();
+        let (mut ctrl, _, _) = make_ctrl(hw.clone(), vec![]);
+        ctrl.prepare_shutdown(|| Ok(())).unwrap();
+        assert!(hw.calls().is_empty());
+    }
+
+    #[test]
+    fn handback_retries_and_only_clears_active_override_on_success() {
+        for failures in [0, 1, 3] {
+            let hw = FakeHardware::default();
+            *hw.failed_readbacks.lock().unwrap() = failures;
+            let (mut ctrl, _, _) = make_ctrl(hw.clone(), vec![Feature::Fan]);
+            ctrl.set_fans(FanSetting::Max, None).unwrap();
+            let mut clean_exit = false;
+            let mut lifecycle = vcontrol_core::protocol::LifecycleState::default();
+            let result = ctrl.prepare_shutdown(|| {
+                clean_exit = true;
+                lifecycle.user_shutdown = true;
+                Ok(())
+            });
+            assert_eq!(clean_exit, failures < 3);
+            assert_eq!(lifecycle.user_shutdown, failures < 3);
+            assert_eq!(result.is_err(), failures == 3);
+            assert_eq!(ctrl.needs_auto_handback(), failures == 3);
+            assert_eq!(
+                hw.calls().iter().filter(|s| s.starts_with("0x1A")).count(),
+                (failures + 1).min(3)
+            );
+        }
+    }
+
+    #[test]
+    fn stuck_manual_levels_prevent_shutdown_even_with_auto_policy() {
+        let hw = FakeHardware {
+            stuck_manual: true,
+            ..Default::default()
+        };
+        let (mut ctrl, _, _) = make_ctrl(hw, vec![Feature::Fan]);
+        ctrl.set_fans(FanSetting::Manual { rpm: [3500, 4100] }, Some(50))
+            .unwrap();
+        let err = ctrl
+            .prepare_shutdown(|| panic!("must not commit shutdown"))
+            .unwrap_err();
+        assert!(err.1.contains("manual targets"));
+        assert!(ctrl.needs_auto_handback());
+    }
+
+    #[test]
+    fn failed_disable_still_sends_bios_auto_on_all_attempts() {
+        let hw = FakeHardware {
+            fail_disable: true,
+            ..Default::default()
+        };
+        let (mut ctrl, _, _) = make_ctrl(hw.clone(), vec![Feature::Fan]);
+        assert!(ctrl
+            .restore_auto()
+            .unwrap_err()
+            .1
+            .contains("disable failed"));
+        assert_eq!(
+            hw.calls().iter().filter(|s| s.starts_with("0x1A")).count(),
+            3
+        );
     }
 
     #[test]
@@ -1321,14 +1453,46 @@ mod tests {
         assert!(ctrl.on_suspend_or_shutdown().unwrap());
         assert_eq!(ctrl.fan_setting(), FanSetting::Auto);
 
-        // Resume reapplies persisted profile.
-        assert!(ctrl.on_resume(Some(60)));
+        *hw.cpu_temp.lock().unwrap() = None;
+        assert_eq!(
+            ctrl.reapply_persisted_profile(None),
+            Reapply::WaitingForSensors
+        );
+        assert_eq!(ctrl.fan_setting(), FanSetting::Auto);
+        // A valid GPU sensor alone is enough for resume.
+        assert_eq!(ctrl.reapply_persisted_profile(Some(60)), Reapply::Applied);
         assert_eq!(ctrl.fan_setting(), FanSetting::Manual { rpm: [4200, 4400] });
         assert_eq!(ctrl.read_gpu_power(), Some(GpuPower::Boost));
 
         // Simulate BIOS change -> re-verification required, reapply refused.
         ctrl.bios_version = "F.33".into();
-        assert!(!ctrl.reapply_persisted_profile(Some(60)));
+        assert_eq!(ctrl.reapply_persisted_profile(Some(60)), Reapply::Skipped);
+    }
+
+    #[test]
+    fn deferred_max_and_manual_never_write_without_valid_telemetry() {
+        for fans in [FanSetting::Max, FanSetting::Manual { rpm: [3500, 4100] }] {
+            let hw = FakeHardware::default();
+            let (mut ctrl, _, store) = make_ctrl(hw.clone(), vec![Feature::Thermal, Feature::Fan]);
+            let profile = Profile {
+                name: "Boot".into(),
+                thermal: ThermalMode::Auto,
+                fans,
+                gpu_power: None,
+            };
+            store.save("8BD4", "F.32", &profile).unwrap();
+            for temp in [None, Some(0), Some(121)] {
+                *hw.cpu_temp.lock().unwrap() = temp;
+                assert_eq!(
+                    ctrl.reapply_persisted_profile(temp),
+                    Reapply::WaitingForSensors
+                );
+                assert!(hw.calls().is_empty());
+            }
+            *hw.cpu_temp.lock().unwrap() = Some(55);
+            assert_eq!(ctrl.reapply_persisted_profile(None), Reapply::Applied);
+            assert_eq!(ctrl.fan_setting(), profile.fans);
+        }
     }
 
     #[test]

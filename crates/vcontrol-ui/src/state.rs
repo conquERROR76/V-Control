@@ -367,6 +367,14 @@ impl AppState {
         self.settings.lang
     }
 
+    /// A successful pipe connection alone does not verify the sensor feed.
+    pub fn is_service_and_telemetry_ready(&self) -> bool {
+        matches!(self.connection, ConnectionState::Connected)
+            && self.status.as_ref().is_some_and(|s| {
+                s.cpu_temp_c.unwrap_or(0) > 0 || s.gpu_temp_c.unwrap_or(0) > 0
+            })
+    }
+
     pub fn service_available(&self) -> bool {
         matches!(
             self.connection,
@@ -451,7 +459,11 @@ impl AppState {
     }
 
     pub fn feature_writable(&self, feature: Feature) -> bool {
-        self.has_feature(feature) && !self.busy
+        self.has_feature(feature)
+            && !self.busy
+            && (self.demo_mode
+                || !matches!(feature, Feature::Thermal | Feature::Fan)
+                || self.is_service_and_telemetry_ready())
     }
 
     pub fn can_apply_profile(&self, p: &Profile) -> bool {
@@ -971,6 +983,32 @@ mod tests {
 
         state.remove_curve_point(0);
         assert_eq!(state.curves[0].len(), 4);
+    }
+
+    #[test]
+    fn fan_control_requires_connected_live_telemetry() {
+        let mut state = AppState::new(false, Default::default(), false);
+        assert!(!state.is_service_and_telemetry_ready());
+        let mut st = DemoBackend::new().status();
+        st.cpu_temp_c = None;
+        st.gpu_temp_c = None;
+        state.update_status(st.clone());
+        assert!(!state.is_service_and_telemetry_ready());
+        st.cpu_temp_c = Some(0);
+        st.gpu_temp_c = Some(0);
+        state.update_status(st.clone());
+        assert!(!state.is_service_and_telemetry_ready());
+        assert!(!state.feature_writable(Feature::Fan));
+        assert!(!state.can_apply_profile(&state.find_profile("Balanced").unwrap()));
+        st.gpu_temp_c = Some(43);
+        state.update_status(st.clone());
+        assert!(state.is_service_and_telemetry_ready());
+        st.cpu_temp_c = Some(52);
+        st.gpu_temp_c = None;
+        state.update_status(st);
+        assert!(state.is_service_and_telemetry_ready());
+        state.connection = ConnectionState::Error("offline".into());
+        assert!(!state.is_service_and_telemetry_ready());
     }
 
     #[test]

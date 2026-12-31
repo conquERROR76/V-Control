@@ -165,7 +165,6 @@ pub enum ActionId {
     BrowseOmenTarget,
     ToggleStartWithWindows,
     ToggleStartMinimized,
-    SetMinimizeOnClose(bool),
     ToggleCheckUpdatesOnStart,
     CheckUpdatesNow,
     OpenReleaseUrl,
@@ -447,8 +446,7 @@ pub struct SettingsPageLayout {
     pub languages: [ButtonItem; i18n::LANG_COUNT],
     pub startup_btn: ButtonItem,
     pub start_min_btn: ButtonItem,
-    pub close_tray_btn: ButtonItem,
-    pub close_exit_btn: ButtonItem,
+    pub close_behavior_y: f32,
     pub omen_action_btns: [ButtonItem; 3],
     pub omen_target_input: Option<TextInputItem>,
     pub omen_browse_btn: Option<ButtonItem>,
@@ -1232,8 +1230,6 @@ impl UiLayout {
                     Some(&p.swap_fans_btn),
                     Some(&p.startup_btn),
                     Some(&p.start_min_btn),
-                    Some(&p.close_tray_btn),
-                    Some(&p.close_exit_btn),
                     Some(&p.omen_action_btns[0]),
                     Some(&p.omen_action_btns[1]),
                     Some(&p.omen_action_btns[2]),
@@ -2774,28 +2770,7 @@ fn compute_settings_page(
     };
     gcy += 40.0;
 
-    let close_tray_btn = ButtonItem {
-        rect: Rect::new(ctrl_x, gcy, 152.0, 28.0),
-        label: s.setting_close_tray.into(),
-        action: ActionId::SetMinimizeOnClose(true),
-        style: if state.settings.minimize_to_tray_on_close {
-            ButtonStyle::SegmentActive
-        } else {
-            ButtonStyle::Secondary
-        },
-        enabled: true,
-    };
-    let close_exit_btn = ButtonItem {
-        rect: Rect::new(close_tray_btn.rect.right() + 6.0, gcy, 152.0, 28.0),
-        label: s.setting_close_exit.into(),
-        action: ActionId::SetMinimizeOnClose(false),
-        style: if !state.settings.minimize_to_tray_on_close {
-            ButtonStyle::SegmentActive
-        } else {
-            ButtonStyle::Secondary
-        },
-        enabled: true,
-    };
+    let close_behavior_y = gcy;
     gcy += 42.0;
 
     // OMEN Key custom action row
@@ -2928,8 +2903,7 @@ fn compute_settings_page(
             languages,
             startup_btn,
             start_min_btn,
-            close_tray_btn,
-            close_exit_btn,
+            close_behavior_y,
             omen_action_btns,
             omen_target_input,
             omen_browse_btn,

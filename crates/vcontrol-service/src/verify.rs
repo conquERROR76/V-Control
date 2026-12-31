@@ -14,7 +14,7 @@ use vcontrol_core::control::{Feature, GpuPower, Keyboard};
 use crate::heartbeat::now_unix_ms;
 use crate::security::is_elevated;
 use crate::store::{FileVerifiedStore, VerifiedStore};
-use crate::thermal::{Sleeper, StdSleeper, ThermalHardware, HANDBACK_SETTLE_DELAY};
+use crate::thermal::{Sleeper, StdSleeper, ThermalHardware};
 use crate::wmi::WmiWorker;
 
 const VERIFY_FAN_SETTLE: Duration = Duration::from_secs(3);
@@ -308,10 +308,7 @@ where
 }
 
 fn safe_restore_auto<H: ThermalHardware, S: Sleeper>(hw: &H, sleeper: &S) -> Result<(), String> {
-    let r1 = hw.set_max_fan(false);
-    sleeper.sleep(HANDBACK_SETTLE_DELAY);
-    let r2 = hw.restore_bios_auto_control();
-    r1.and(r2)
+    vcontrol_core::handback::restore_auto_verified(hw, None, |d| sleeper.sleep(d))
 }
 
 fn verify_thermal<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
@@ -395,6 +392,7 @@ fn verify_fan<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
         return false;
     }
     let mut ok = true;
+    let mut last_target = None;
     for rpm in targets {
         match hw.read_cpu_temp_c() {
             Ok(Some(1..=82)) => {}
@@ -411,6 +409,7 @@ fn verify_fan<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
             ok = false;
             break;
         }
+        last_target = Some(rpm);
         // Poll up to 7s (500ms steps) so fans have time to spin up or coast down cleanly.
         let mut actual = Vec::new();
         let mut matched = false;
@@ -431,7 +430,8 @@ fn verify_fan<H: ThermalHardware, S: Sleeper, P: VerifyPrompt>(
             break;
         }
     }
-    let restored = safe_restore_auto(hw, sleeper);
+    let restored =
+        vcontrol_core::handback::restore_auto_verified(hw, last_target, |d| sleeper.sleep(d));
     sleeper.sleep(VERIFY_RESTORE_SETTLE);
     let after = hw.read_fan_rpm().unwrap_or_default();
     prompt.info(&format!("Auto: {after:?} / {restored:?}"));
@@ -588,6 +588,21 @@ mod tests {
         }
     }
 
+    impl vcontrol_core::handback::HandbackBackend for FakeVerifyHw {
+        fn handback_call(&self, op: u32, _: [u8; 4]) -> Result<Vec<u8>, String> {
+            match op {
+                0x27 => self.set_max_fan(false)?,
+                0x28 => return Ok(vec![0; 4]),
+                0x1a => self.calls.lock().unwrap().push("0x1A:auto".into()),
+                0x26 => return Ok(vec![0]),
+                // Both channels have settled away from the last test target (4800, 3800).
+                0x2d => return Ok(vec![28, 30]),
+                _ => panic!("unexpected opcode {op:#x}"),
+            }
+            Ok(vec![])
+        }
+    }
+
     impl ThermalHardware for FakeVerifyHw {
         fn read_fan_rpm(&self) -> Result<Vec<u32>, String> {
             let calls = self.calls.lock().unwrap();
@@ -623,11 +638,6 @@ mod tests {
 
         fn set_thermal_policy(&self, mode: ThermalMode) -> Result<(), String> {
             self.calls.lock().unwrap().push(format!("0x1A:{mode:?}"));
-            Ok(())
-        }
-
-        fn restore_bios_auto_control(&self) -> Result<(), String> {
-            self.calls.lock().unwrap().push("0x1A:auto".into());
             Ok(())
         }
 

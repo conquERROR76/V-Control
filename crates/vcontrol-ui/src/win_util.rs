@@ -33,6 +33,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, SW_SHOWNORMAL, WM_APP};
 
 pub const WM_APP_WAKE_INSTANCE: u32 = WM_APP + 3;
+pub const WM_APP_SHUTDOWN_ALL: u32 = WM_APP + 4;
 pub const WINDOW_CLASS_NAME: &str = "VControlUiWindowClass";
 pub const WINDOW_CLASS_NAME_DEMO: &str = "VControlUiWindowClassDemo";
 
@@ -60,8 +61,9 @@ pub struct SingleInstanceGuard {
 
 impl SingleInstanceGuard {
     /// Attempts to acquire the single-instance mutex.
-    /// Returns `None` if another instance is already running (after signalling it to show).
-    pub fn acquire(demo_mode: bool) -> Option<Self> {
+    /// Serialize headless shutdown with normal startup. Never run a second shutdown
+    /// behind a live UI, even if Windows denies delivery of the message.
+    pub fn acquire(demo_mode: bool, message: Option<u32>) -> Result<Option<Self>, String> {
         #[cfg(windows)]
         unsafe {
             let mutex_name = if demo_mode {
@@ -70,18 +72,21 @@ impl SingleInstanceGuard {
                 MUTEX_NAME
             };
             let wide = to_wide_null(mutex_name);
-            let handle = CreateMutexW(None, false, PCWSTR(wide.as_ptr())).ok()?;
+            let handle =
+                CreateMutexW(None, false, PCWSTR(wide.as_ptr())).map_err(|e| e.to_string())?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = CloseHandle(handle);
-                wake_existing_instance(demo_mode);
-                return None;
+                if let Some(message) = message {
+                    signal_existing_instance(demo_mode, message)?;
+                }
+                return Ok(None);
             }
-            Some(Self { handle })
+            Ok(Some(Self { handle }))
         }
         #[cfg(not(windows))]
         {
             let _ = demo_mode;
-            Some(Self {})
+            Ok(Some(Self {}))
         }
     }
 }
@@ -98,19 +103,52 @@ impl Drop for SingleInstanceGuard {
 }
 
 #[cfg(windows)]
-fn wake_existing_instance(demo_mode: bool) {
+fn signal_existing_instance(demo_mode: bool, message: u32) -> Result<(), String> {
     let class_name = if demo_mode {
         WINDOW_CLASS_NAME_DEMO
     } else {
         WINDOW_CLASS_NAME
     };
     let class_wide = to_wide_null(class_name);
-    unsafe {
-        if let Ok(hwnd) = FindWindowW(PCWSTR(class_wide.as_ptr()), PCWSTR::null()) {
-            if !hwnd.0.is_null() {
-                let _ = PostMessageW(hwnd, WM_APP_WAKE_INSTANCE, WPARAM(0), LPARAM(0));
+    // Another process may have acquired the mutex just before CreateWindowExW.
+    for _ in 0..40 {
+        unsafe {
+            if let Ok(hwnd) = FindWindowW(PCWSTR(class_wide.as_ptr()), PCWSTR::null()) {
+                return PostMessageW(hwnd, message, WPARAM(0), LPARAM(0))
+                    .map_err(|e| e.to_string());
             }
         }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("V-Control window unavailable".into())
+}
+
+pub fn lifecycle() -> Result<vcontrol_core::protocol::LifecycleState, String> {
+    use vcontrol_core::protocol::{HEARTBEAT_FILE, LIFECYCLE_FILE};
+    let path = std::env::var_os("ProgramData")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| r"C:\ProgramData".into())
+        .join(HEARTBEAT_FILE)
+        .with_file_name(LIFECYCLE_FILE);
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+pub fn warning(hwnd: HWND, message: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
+    };
+    let text = to_wide_null(message);
+    unsafe {
+        MessageBoxW(
+            hwnd,
+            PCWSTR(text.as_ptr()),
+            windows::core::w!("V-Control"),
+            MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
+        );
     }
 }
 
@@ -224,7 +262,7 @@ pub fn query_power_source() -> PowerSource {
 }
 
 /// Reads per-user HKCU Run registration without elevation.
-pub fn is_start_with_windows_enabled() -> bool {
+pub fn is_autostart_enabled() -> bool {
     #[cfg(windows)]
     unsafe {
         let subkey = to_wide_null(RUN_REG_SUBKEY);

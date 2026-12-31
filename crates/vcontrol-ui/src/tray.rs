@@ -26,7 +26,7 @@ pub const WM_APP_TRAY_SLOT1: u32 = WM_APP + 10;
 pub const WM_APP_TRAY_SLOT2: u32 = WM_APP + 11;
 pub const WM_APP_TRAY_TEMP: u32 = WM_APP + 12;
 
-pub const TRAY_CMD_TOGGLE: u16 = 1001;
+pub const TRAY_CMD_OPEN: u16 = 1001;
 pub const TRAY_CMD_QUIT: u16 = 1002;
 pub const TRAY_CMD_FAN_AUTO: u16 = 1100;
 pub const TRAY_CMD_FAN_MAX: u16 = 1101;
@@ -131,14 +131,19 @@ impl TraySlot {
         nid.szTip[len] = 0;
 
         unsafe {
-            if self.added {
-                let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
-            } else {
-                self.added = Shell_NotifyIconW(NIM_ADD, &nid).as_bool();
-            }
+            self.add_or_modify(&nid);
         }
         self.last_key = Some(key);
         self.last_tip = tip.to_string();
+    }
+
+    unsafe fn add_or_modify(&mut self, nid: &NOTIFYICONDATAW) {
+        if self.added && !Shell_NotifyIconW(NIM_MODIFY, nid).as_bool() {
+            self.added = false;
+        }
+        if !self.added {
+            self.added = Shell_NotifyIconW(NIM_ADD, nid).as_bool();
+        }
     }
 
     fn remove(&mut self, hwnd: HWND) {
@@ -339,19 +344,34 @@ impl TrayManager {
         }
     }
 
-    /// Shows a native Windows tray notification balloon (used for update availability).
-    pub fn show_notification(&self, title: &str, body: &str) {
-        if !self.slot1.added {
-            return;
-        }
+    pub fn taskbar_created(&mut self, state: &AppState, title: &str) {
+        self.slot1.added = false;
+        self.slot2.added = false;
+        self.slot_temp.added = false;
+        self.sync(state, title);
+    }
+
+    pub fn show_notification(&mut self, title: &str, body: &str) {
+        // Include complete icon data so a lost icon can be re-added with the balloon.
+        let slot = &mut self.slot1;
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.hwnd,
-            uID: self.slot1.uid,
-            uFlags: NIF_INFO,
+            uID: slot.uid,
+            uFlags: NIF_INFO | NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: slot.callback_msg,
+            hIcon: slot.owned_icon.unwrap_or(self.logo_icon),
             dwInfoFlags: NIIF_INFO,
             ..Default::default()
         };
+        for (dest, src) in nid
+            .szTip
+            .iter_mut()
+            .take(127)
+            .zip(slot.last_tip.encode_utf16())
+        {
+            *dest = src;
+        }
         let title_w: Vec<u16> = title.encode_utf16().collect();
         let t_len = title_w.len().min(nid.szInfoTitle.len().saturating_sub(1));
         nid.szInfoTitle[..t_len].copy_from_slice(&title_w[..t_len]);
@@ -363,7 +383,7 @@ impl TrayManager {
         nid.szInfo[b_len] = 0;
 
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+            slot.add_or_modify(&nid);
         }
     }
 
@@ -374,14 +394,8 @@ impl TrayManager {
         ) || state.settings.tray_temp_display != TrayTempDisplay::Off
     }
 
-    pub fn show_context_menu(&self, state: &AppState, window_visible: bool) {
+    pub fn show_context_menu(&self, state: &AppState) {
         let s = i18n::strings(state.lang());
-        let toggle_label = if window_visible {
-            s.tray_hide
-        } else {
-            s.tray_show
-        };
-
         unsafe {
             let Ok(menu) = CreatePopupMenu() else {
                 return;
@@ -449,13 +463,13 @@ impl TrayManager {
 
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
 
-            let toggle_w = to_wide_null(toggle_label);
+            let open_w = to_wide_null(s.tray_show);
             let quit_w = to_wide_null(s.tray_quit);
             let _ = AppendMenuW(
                 menu,
                 MF_STRING,
-                TRAY_CMD_TOGGLE as usize,
-                PCWSTR(toggle_w.as_ptr()),
+                TRAY_CMD_OPEN as usize,
+                PCWSTR(open_w.as_ptr()),
             );
             let _ = AppendMenuW(
                 menu,

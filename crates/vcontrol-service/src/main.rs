@@ -26,26 +26,35 @@ mod thermal;
 mod verify;
 mod wmi;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use vcontrol_core::board;
-use vcontrol_core::protocol::{Request, Response, Status};
+use vcontrol_core::control::FanSetting;
+use vcontrol_core::protocol::{
+    Command, ErrorCode, LifecycleState, Request, Response, Status, ThermalMode,
+};
 use windows::Win32::Foundation::BOOL;
 use windows::Win32::System::Console::{
     SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
 };
 
-use crate::heartbeat::{heartbeat_path, now_unix_ms, touch_heartbeat, HeartbeatPayload};
+use windows_service::service::ServiceState;
+
+use crate::heartbeat::{
+    heartbeat_path, lifecycle_path, needs_crash_recovery, now_unix_ms, previous_heartbeat,
+    read_lifecycle, touch_heartbeat, write_lifecycle, HeartbeatPayload,
+};
 use crate::ipc::{run_pipe_server, ShutdownSignal};
 use crate::nvml::NvmlMonitor;
 use crate::omen_key::OmenKeyListener;
 use crate::security::OMEN_KEY_EVENT_NAME;
 use crate::services::{FileSnapshotStore, UnbloatManager, Win32ServiceBackend};
 use crate::store::{FileProfileStore, FileVerifiedStore, VerifiedStore};
-use crate::thermal::{StdSleeper, ThermalController};
+use crate::thermal::{Reapply, StdSleeper, ThermalController};
 use crate::wmi::{SystemIdentity, WmiWorker};
 
 static CONSOLE_SHUTDOWN: OnceLock<Arc<ShutdownSignal>> = OnceLock::new();
@@ -63,10 +72,47 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
     BOOL(0)
 }
 
+#[derive(PartialEq, Eq)]
+enum RunPhase {
+    Starting,
+    Running { profile_pending: bool },
+    Suspended,
+    Exiting,
+}
+
+const WATCHDOG_GRACE: Duration = Duration::from_secs(15);
+
+#[derive(Default)]
+struct WatchdogStatus {
+    seen: bool,
+    unavailable: bool,
+}
+
+impl WatchdogStatus {
+    fn update(&mut self, state: ServiceState, uptime: Duration) {
+        match state {
+            ServiceState::Running => {
+                self.seen = true;
+                self.unavailable = false;
+            }
+            ServiceState::Stopped if self.seen || uptime >= WATCHDOG_GRACE => {
+                self.unavailable = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+type Controller = ThermalController<WmiWorker, StdSleeper, FileVerifiedStore, FileProfileStore>;
+
 pub struct ServiceRuntime {
+    // Acquire before thermal for transitions, hardware changes and heartbeat publication.
+    // This prevents an in-flight tick/resume from undoing a clean handback.
+    phase: Mutex<RunPhase>,
+    pipe_ready: AtomicBool,
     wmi: WmiWorker,
     identity: SystemIdentity,
-    thermal: Mutex<ThermalController<WmiWorker, StdSleeper, FileVerifiedStore, FileProfileStore>>,
+    thermal: Mutex<Controller>,
     unbloat: UnbloatManager<Win32ServiceBackend, FileSnapshotStore>,
     nvml: NvmlMonitor,
 }
@@ -89,6 +135,8 @@ impl ServiceRuntime {
         );
         let nvml = NvmlMonitor::new();
         Self {
+            phase: Mutex::new(RunPhase::Starting),
+            pipe_ready: AtomicBool::new(false),
             wmi,
             identity,
             thermal: Mutex::new(thermal),
@@ -97,10 +145,10 @@ impl ServiceRuntime {
         }
     }
 
-    pub fn handle_request(&self, req: Request) -> Response {
+    pub fn handle_request(&self, req: Command) -> Response {
         if !matches!(
             req,
-            Request::GetStatus | Request::RunProbe | Request::RestoreAuto
+            Command::Request(Request::GetStatus | Request::RunProbe | Request::RestoreAuto)
         ) && verify::in_progress()
         {
             return Response::Error {
@@ -108,6 +156,58 @@ impl ServiceRuntime {
                 message: "Verification in progress".into(),
             };
         }
+        // Read-only requests can spend several seconds in service enumeration.
+        // They must not prevent the heartbeat or SCM events from making progress.
+        if let Command::Request(inner @ (Request::GetStatus | Request::RunProbe)) = req {
+            return self.handle_existing_request(inner);
+        }
+        let mut phase = self.phase.lock().expect("phase mutex poisoned");
+        // A UI command may arrive just after ensure-running committed, before
+        // the first background tick has observed the transition.
+        if *phase == RunPhase::Starting
+            && read_lifecycle(&lifecycle_path()).is_ok_and(|s| !s.user_shutdown)
+        {
+            *phase = RunPhase::Running {
+                profile_pending: true,
+            };
+        }
+        let RunPhase::Running { profile_pending } = &mut *phase else {
+            return Response::Error {
+                code: ErrorCode::Os,
+                message: "Service starting, suspended or exiting".into(),
+            };
+        };
+        match req {
+            Command::ShutdownAll { saved_autostart } => {
+                let mut thermal = self.thermal.lock().expect("thermal mutex poisoned");
+                *profile_pending = false;
+                let result = thermal.prepare_shutdown(|| self.commit_shutdown(saved_autostart));
+                match result {
+                    Ok(()) => {
+                        *phase = RunPhase::Exiting;
+                        Response::Ok
+                    }
+                    Err((code, message)) => Response::Error { code, message },
+                }
+            }
+            Command::Request(req) => {
+                // A newer user choice takes precedence over a deferred profile.
+                if matches!(
+                    req,
+                    Request::RestoreAuto
+                        | Request::SetThermalMode { .. }
+                        | Request::SetFans { .. }
+                        | Request::SetGpuPower { .. }
+                        | Request::ApplyProfile { .. }
+                ) {
+                    *profile_pending = false;
+                }
+                self.handle_existing_request(req)
+            }
+        }
+    }
+
+    fn handle_existing_request(&self, req: Request) -> Response {
         match req {
             Request::GetStatus => Response::Status(self.build_status()),
             Request::RunProbe => Response::Probe(self.build_probe_report()),
@@ -183,39 +283,170 @@ impl ServiceRuntime {
         }
     }
 
-    pub fn on_boot(&self) {
-        let gpu_temp_c = self.nvml.read(false).temp_c;
-        if let Ok(mut thermal) = self.thermal.lock() {
-            let _ = thermal.reapply_persisted_profile(gpu_temp_c);
+    fn clean_heartbeat(&self) -> HeartbeatPayload {
+        HeartbeatPayload {
+            clean_exit: true,
+            pid: std::process::id(),
+            unix_ms: now_unix_ms(),
+            board_id: self.identity.board_id.clone(),
+            bios_version: self.identity.bios_version.clone(),
+            mode_changed: false,
+            current_mode: Some(ThermalMode::Auto),
+            fan_override_active: false,
+            fan_setting: FanSetting::Auto,
+            last_manual_rpm: None,
         }
     }
 
-    pub fn on_suspend_or_shutdown(&self) {
-        if let Ok(mut thermal) = self.thermal.lock() {
-            let _ = thermal.on_suspend_or_shutdown();
+    fn persist_shutdown(&self, saved_autostart: Option<bool>) -> Result<(), String> {
+        let path = lifecycle_path();
+        let previous = read_lifecycle(&path)?;
+        let state = LifecycleState {
+            user_shutdown: true,
+            saved_autostart: saved_autostart
+                .or(previous.saved_autostart.filter(|_| previous.user_shutdown)),
+            updated_unix_secs: now_unix_ms() / 1000,
+        };
+        touch_heartbeat(&heartbeat_path(), &self.clean_heartbeat())?;
+        write_lifecycle(&path, &state)
+    }
+
+    fn commit_shutdown(&self, saved_autostart: Option<bool>) -> Result<(), String> {
+        if let Err(err) = install::manual_shutdown(false, || self.persist_shutdown(saved_autostart))
+        {
+            touch_heartbeat(
+                &heartbeat_path(),
+                &HeartbeatPayload {
+                    clean_exit: false,
+                    ..self.clean_heartbeat()
+                },
+            )
+            .map_err(|e| format!("{err}; heartbeat rollback failed: {e}"))?;
+            return Err(err);
         }
+        Ok(())
+    }
+
+    fn on_boot(&self, paused: bool) -> Result<(), String> {
+        let mut phase = self.phase.lock().expect("phase mutex poisoned");
+        // Preserve the crashed PID and its targets until Auto is verified.
+        if let Some(hb) =
+            previous_heartbeat()?.filter(|hb| needs_crash_recovery(hb, std::process::id()))
+        {
+            let mut thermal = self.thermal.lock().map_err(|_| "thermal mutex poisoned")?;
+            if hb.board_id.eq_ignore_ascii_case(&self.identity.board_id)
+                && hb.bios_version == self.identity.bios_version
+            {
+                thermal.recover_last_target(hb.manual_target());
+            }
+            thermal.restore_auto().map_err(|(_, err)| err)?;
+        }
+        touch_heartbeat(
+            &heartbeat_path(),
+            &HeartbeatPayload {
+                clean_exit: false,
+                ..self.clean_heartbeat()
+            },
+        )?;
+        if !paused {
+            *phase = RunPhase::Running {
+                profile_pending: true,
+            };
+        }
+        Ok(())
+    }
+
+    fn handback(&self) -> Result<(), String> {
+        let mut thermal = self.thermal.lock().map_err(|_| "thermal mutex poisoned")?;
+        thermal
+            .prepare_shutdown(|| touch_heartbeat(&heartbeat_path(), &self.clean_heartbeat()))
+            .map_err(|(_, err)| err)
+    }
+
+    pub fn suspend(&self) -> Result<(), String> {
+        let mut phase = self.phase.lock().map_err(|_| "phase mutex poisoned")?;
+        if let RunPhase::Running { profile_pending } = &mut *phase {
+            // A failed handback leaves the loop running solely to retry safety work.
+            *profile_pending = false;
+            self.handback()?;
+            *phase = RunPhase::Suspended;
+        }
+        Ok(())
+    }
+
+    fn finish(&self) -> Result<(), String> {
+        let mut phase = self.phase.lock().map_err(|_| "phase mutex poisoned")?;
+        if *phase == RunPhase::Exiting {
+            return Ok(());
+        }
+        *phase = RunPhase::Exiting;
+        self.handback()
     }
 
     pub fn on_resume(&self) {
-        let gpu_temp_c = self.nvml.read(false).temp_c;
-        if let Ok(mut thermal) = self.thermal.lock() {
-            let _ = thermal.on_resume(gpu_temp_c);
+        let mut phase = self.phase.lock().expect("phase mutex poisoned");
+        if *phase != RunPhase::Suspended {
+            return;
         }
+        let mut live = self.clean_heartbeat();
+        live.clean_exit = false;
+        if let Err(err) = touch_heartbeat(&heartbeat_path(), &live) {
+            eprintln!("resume heartbeat: {err}");
+        }
+        *phase = RunPhase::Running {
+            profile_pending: true,
+        };
     }
 
-    pub fn tick_background(&self) -> HeartbeatPayload {
-        // Only poll NVML from the background loop while a manual/curve/max fan override
-        // is active, avoiding unnecessary wake-ups of a sleeping Optimus dGPU in Auto mode.
-        let needs_gpu_sensor = self.thermal.lock().is_ok_and(|t| t.needs_auto_handback());
-        let gpu_temp_c = if needs_gpu_sensor {
+    fn tick_background(
+        &self,
+        watchdog: &mut WatchdogStatus,
+        uptime: Duration,
+        shutdown: &ShutdownSignal,
+    ) -> Result<(), String> {
+        let mut phase = self.phase.lock().expect("phase mutex poisoned");
+        if matches!(*phase, RunPhase::Suspended | RunPhase::Exiting) {
+            return Ok(());
+        }
+        if read_lifecycle(&lifecycle_path())?.user_shutdown {
+            if *phase != RunPhase::Starting || uptime >= WATCHDOG_GRACE {
+                shutdown.trigger();
+            }
+            return Ok(());
+        }
+        if *phase == RunPhase::Starting {
+            *phase = RunPhase::Running {
+                profile_pending: true,
+            };
+        }
+        let RunPhase::Running { profile_pending } = &mut *phase else {
+            return Ok(());
+        };
+        if let Ok(state) = install::watchdog_state() {
+            watchdog.update(state, uptime);
+        }
+        let mut thermal = self.thermal.lock().expect("thermal mutex poisoned");
+        if watchdog.unavailable {
+            thermal.on_suspend_or_shutdown().map_err(|(_, err)| err)?;
+        }
+        let reapply = *profile_pending
+            && self.pipe_ready.load(Ordering::Acquire)
+            && !watchdog.unavailable
+            && !shutdown.is_triggered()
+            && !verify::in_progress();
+        let gpu_temp_c = if reapply || thermal.needs_auto_handback() {
             self.nvml.read(false).temp_c
         } else {
             None
         };
 
-        let mut thermal = self.thermal.lock().expect("thermal mutex poisoned");
+        if reapply {
+            *profile_pending =
+                thermal.reapply_persisted_profile(gpu_temp_c) == Reapply::WaitingForSensors;
+        }
         thermal.tick_background(gpu_temp_c);
-        HeartbeatPayload {
+        let payload = HeartbeatPayload {
+            clean_exit: false,
             pid: std::process::id(),
             unix_ms: now_unix_ms(),
             board_id: thermal.board_id().to_string(),
@@ -224,7 +455,9 @@ impl ServiceRuntime {
             current_mode: thermal.current_mode(),
             fan_override_active: thermal.needs_auto_handback(),
             fan_setting: thermal.fan_setting(),
-        }
+            last_manual_rpm: thermal.last_manual_rpm(),
+        };
+        touch_heartbeat(&heartbeat_path(), &payload)
     }
 
     fn build_status(&self) -> Status {
@@ -266,7 +499,8 @@ impl ServiceRuntime {
             mode,
             fan_rpm,
             gpu_temp_c: gpu.temp_c,
-            gpu_power_w: gpu.power_w,gpu_mhz:gpu.graphics_mhz,
+            gpu_power_w: gpu.power_w,
+            gpu_mhz: gpu.graphics_mhz,
             services,
             has_snapshot,
             cpu_temp_c,
@@ -334,42 +568,70 @@ impl Default for ServiceRuntime {
 pub fn run_service_runtime(
     runtime: Arc<ServiceRuntime>,
     shutdown: Arc<ShutdownSignal>,
+    resuming: bool,
 ) -> Result<(), String> {
-    // Reapply persisted profile on boot if board+BIOS match and features are verified.
-    runtime.on_boot();
+    let result = run_active_service(&runtime, &shutdown, resuming);
+    shutdown.trigger();
+    runtime.shutdown_wmi();
+    result
+}
+
+fn run_active_service(
+    runtime: &Arc<ServiceRuntime>,
+    shutdown: &Arc<ShutdownSignal>,
+    resuming: bool,
+) -> Result<(), String> {
+    let paused = read_lifecycle(&lifecycle_path())?.user_shutdown;
+    if paused && !resuming {
+        return Ok(());
+    }
+    runtime.on_boot(paused)?;
 
     let omen_listener = OmenKeyListener::start(shutdown.flag());
 
     let hb_runtime = runtime.clone();
-    let hb_shutdown = shutdown.flag();
-    let hb_path = heartbeat_path();
+    let hb_shutdown = shutdown.clone();
     let hb_thread = thread::Builder::new()
         .name("vcontrol-heartbeat".into())
         .spawn(move || {
-            while !hb_shutdown.load(std::sync::atomic::Ordering::Acquire) {
-                let payload = hb_runtime.tick_background();
-                let _ = touch_heartbeat(&hb_path, &payload);
+            let mut watchdog = WatchdogStatus::default();
+            let boot = Instant::now();
+            while !hb_shutdown.is_triggered() {
+                if let Err(err) =
+                    hb_runtime.tick_background(&mut watchdog, boot.elapsed(), &hb_shutdown)
+                {
+                    eprintln!("background safety tick: {err}");
+                }
                 for _ in 0..10 {
-                    if hb_shutdown.load(std::sync::atomic::Ordering::Acquire) {
+                    if hb_shutdown.is_triggered() {
                         break;
                     }
                     thread::sleep(Duration::from_millis(100));
                 }
             }
         })
-        .map_err(|e| format!("failed to spawn heartbeat thread: {e}"))?;
+        .map_err(|e| format!("failed to spawn heartbeat thread: {e}"));
 
+    let hb_thread = match hb_thread {
+        Ok(thread) => thread,
+        Err(err) => {
+            shutdown.trigger();
+            let handback = runtime.finish();
+            omen_listener.join();
+            return handback.and(Err(err));
+        }
+    };
     let pipe_runtime = runtime.clone();
-    let pipe_res = run_pipe_server(shutdown.clone(), move |req| {
+    let pipe_res = run_pipe_server(shutdown.clone(), &runtime.pipe_ready, move |req| {
         pipe_runtime.handle_request(req)
     });
 
     shutdown.trigger();
     let _ = hb_thread.join();
+    let handback = runtime.finish();
     omen_listener.join();
-    runtime.shutdown_wmi();
 
-    pipe_res
+    handback.and(pipe_res)
 }
 
 fn run_console() -> Result<(), String> {
@@ -393,9 +655,62 @@ fn run_console() -> Result<(), String> {
         features,
     );
 
-    let res = run_service_runtime(runtime.clone(), shutdown);
-    runtime.on_suspend_or_shutdown();
-    res
+    run_service_runtime(runtime, shutdown, false)
+}
+
+fn shutdown_all_cli(args: &[String]) -> Result<(), String> {
+    let saved_autostart = match args {
+        [] => None,
+        [flag, value] if flag == "--saved-autostart" => Some(
+            value
+                .parse::<bool>()
+                .map_err(|_| "expected true or false")?,
+        ),
+        _ => return Err("usage: shutdown-all [--saved-autostart true|false]".into()),
+    };
+    match cli::send_pipe_request(&Command::ShutdownAll { saved_autostart }) {
+        Ok(Response::Ok) => return Ok(()),
+        Ok(Response::Error { message, .. }) => return Err(message),
+        Ok(_) => return Err("unexpected ShutdownAll response".into()),
+        Err(err) if !security::is_elevated() => {
+            return Err(format!("{err}; fallback requires elevation"))
+        }
+        Err(err) => eprintln!("IPC unavailable: {err}; using elevated SCM fallback"),
+    }
+    if verify::in_progress() {
+        return Err("Verification in progress".into());
+    }
+    // Never construct a competing controller until SCM has confirmed both stops.
+    install::manual_shutdown(true, || offline_handback(saved_autostart))
+}
+
+fn offline_handback(saved_autostart: Option<bool>) -> Result<(), String> {
+    let runtime = ServiceRuntime::new();
+    let result = (|| {
+        runtime.wmi.lock_until_shutdown()?;
+        if verify::in_progress() {
+            return Err("Verification in progress".into());
+        }
+        if runtime.identity.board_id.is_empty() || runtime.identity.bios_version.is_empty() {
+            return Err("Cannot determine live board and BIOS for fallback handback".into());
+        }
+        let mut thermal = runtime
+            .thermal
+            .lock()
+            .map_err(|_| "thermal mutex poisoned")?;
+        if let Some(hb) = previous_heartbeat()?.filter(|hb| {
+            !hb.clean_exit
+                && hb.board_id == runtime.identity.board_id
+                && hb.bios_version == runtime.identity.bios_version
+        }) {
+            thermal.recover_last_target(hb.manual_target());
+        }
+        thermal
+            .prepare_shutdown(|| runtime.persist_shutdown(saved_autostart))
+            .map_err(|(_, err)| err)
+    })();
+    runtime.shutdown_wmi();
+    result
 }
 
 fn run_probe_cli() -> Result<(), String> {
@@ -413,6 +728,7 @@ fn print_usage() {
         "V-Control Service & CLI ({})\n\
          Service management (elevated):\n\
            vcontrol-service install        Install VControlSvc + VControlWatchdog under Program Files\n\
+           vcontrol-service shutdown-all [--saved-autostart true|false]\n\
            vcontrol-service ensure-running Ensure both services are installed and running\n\
            vcontrol-service uninstall      Stop and uninstall both Windows services\n\
            vcontrol-service verify         Interactive per-feature hardware verification\n\
@@ -437,6 +753,7 @@ fn main() {
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
 
     let result = match cmd {
+        Some("shutdown-all") => shutdown_all_cli(rest),
         Some("install") => install::install_services(),
         Some("ensure-running") | Some("start") => install::ensure_services_running(),
         Some("uninstall") => install::uninstall_services(),
@@ -475,5 +792,26 @@ fn main() {
     if let Err(err) = result {
         eprintln!("Error: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+
+    #[test]
+    fn stopped_watchdog_after_grace_or_after_first_observation_requires_auto() {
+        let mut status = WatchdogStatus::default();
+        status.update(ServiceState::Stopped, Duration::from_secs(14));
+        assert!(!status.unavailable);
+        status.update(ServiceState::Stopped, WATCHDOG_GRACE);
+        assert!(status.unavailable);
+        status.update(ServiceState::Running, WATCHDOG_GRACE);
+        assert!(!status.unavailable);
+
+        let mut early = WatchdogStatus::default();
+        early.update(ServiceState::Running, Duration::ZERO);
+        early.update(ServiceState::Stopped, Duration::from_secs(1));
+        assert!(early.unavailable);
     }
 }

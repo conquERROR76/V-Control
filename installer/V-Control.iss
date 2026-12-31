@@ -2,7 +2,7 @@
 ; Pass /DAppVersion=x.y.z via ISCC.exe to override version.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.8"
+  #define AppVersion "0.0.9"
 #endif
 
 [Setup]
@@ -68,7 +68,7 @@ tr.LaunchApp=V-Control uygulamasını başlat
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:AdditionalIcons}"; Check: AllowAutoStart
 
 [Files]
 Source: "..\dist\V-Control\vcontrol-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -82,20 +82,37 @@ Source: "..\dist\V-Control\HP-BLOATWARE.md"; DestDir: "{app}"; Flags: ignorevers
 Source: "..\dist\V-Control\SERVICE.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\V-Control"; Filename: "{app}\vcontrol-ui.exe"; WorkingDir: "{app}"; Comment: "V-Control — HP Victus & OMEN"
-Name: "{autodesktop}\V-Control"; Filename: "{app}\vcontrol-ui.exe"; WorkingDir: "{app}"; Comment: "V-Control — HP Victus & OMEN"; Tasks: desktopicon
+Name: "{autoprograms}\V-Control"; Filename: "{app}\vcontrol-ui.exe"; WorkingDir: "{app}"; Comment: "V-Control — HP Victus & OMEN"; AppUserModelID: "bykyo.VControl"
+Name: "{autodesktop}\V-Control"; Filename: "{app}\vcontrol-ui.exe"; WorkingDir: "{app}"; Comment: "V-Control — HP Victus & OMEN"; AppUserModelID: "bykyo.VControl"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "V-Control"; ValueData: """{app}\vcontrol-ui.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "V-Control"; ValueData: """{app}\vcontrol-ui.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart; Check: AllowAutoStart
 
 [Run]
 Filename: "{app}\vcontrol-service.exe"; Parameters: "install"; StatusMsg: "{cm:InstallingServices}"; Flags: runhidden waituntilterminated
-Filename: "{app}\vcontrol-ui.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\vcontrol-ui.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: AllowAutoStart
 
 [UninstallRun]
 Filename: "{app}\vcontrol-service.exe"; Parameters: "uninstall"; RunOnceId: "VControlUninstallServices"; Flags: runhidden waituntilterminated
 
 [Code]
+function AllowAutoStart(): Boolean;
+var
+  Path, Json: String;
+  Data: AnsiString;
+begin
+  Path := ExpandConstant('{commonappdata}\V-Control\lifecycle.json');
+  Result := not FileExists(Path);
+  if Result or not LoadStringFromFile(Path, Data) then
+    Exit;
+  Json := String(Data);
+  StringChangeEx(Json, ' ', '', True);
+  StringChangeEx(Json, #9, '', True);
+  StringChangeEx(Json, #10, '', True);
+  StringChangeEx(Json, #13, '', True);
+  Result := Pos('"user_shutdown":true', Json) = 0;
+end;
+
 procedure StopRunningComponents();
 var
   ResultCode: Integer;
