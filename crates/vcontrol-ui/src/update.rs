@@ -221,6 +221,8 @@ mod tests {
     #[test]
     fn semver_comparison_works() {
         assert!(is_newer_version("0.0.5", "v0.0.6"));
+        assert!(is_newer_version("0.0.9", "v0.0.10"));
+        assert!(!is_newer_version("0.0.10", "v0.0.9"));
         assert!(is_newer_version("0.0.5", "v0.1.0"));
         assert!(is_newer_version("0.0.5", "1.0.0"));
         assert!(!is_newer_version("0.0.5", "v0.0.5"));
